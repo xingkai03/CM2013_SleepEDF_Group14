@@ -281,7 +281,12 @@ class SleepEDFTrack(TrackAdapter):
             fs = raw.info["sfreq"]
             step = int(epoch_s * fs)
             # require all three channels — a record missing one would crash features()
-            ch = {"eeg": "EEG Fpz-Cz", "eog": "EOG horizontal", "emg": "EMG submental"}
+            ch = {
+                "eeg": "EEG Fpz-Cz",
+                "eeg_pz": "EEG Pz-Oz",
+                "eog": "EOG horizontal",
+                "emg": "EMG submental",
+            }
             missing = [k for k, v in ch.items() if v not in raw.ch_names]
             if missing:
                 print(f"[sleep_edf] {os.path.basename(psg)}: missing {missing}; skipping record.")

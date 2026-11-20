@@ -10,6 +10,8 @@ import pywt
 from scipy.signal import welch
 import json
 from datetime import datetime
+from scipy.stats import skew, kurtosis
+
 
 # ---------------------------------------------------------
 # Path setup & imports
@@ -33,12 +35,20 @@ DATA_DIR = Path(r"G:\My Drive\CM2013\data_cache\sleep_edf\physionet-sleep-data")
 
 FEATURE_NAMES = (
     "eeg_rel_delta", "eeg_rel_sigma", "eeg_sef_95", "eeg_zcr",
-    "eeg_dwt_d2_energy", "emg_wl", "emg_median_freq",
+    "eeg_dwt_d2_energy", "emg_wl", "emg_median_freq", "fpz_skew", "pz_skew", "eog_skew",
+    "fpz_kurt", "pz_kurt", "eog_kurt"
 )
 # Recordings to analyse. None = every *PSG.edf file in DATA_DIR.
 # To restrict the run, give a list of file prefixes, e.g. ["SC4001", "SC4002"].
-SUBJECTS =  None
+#SUBJECTS =  None
 #SUBJECTS = ["SC4001E0"]
+SUBJECTS = [
+    "SC4001E0",
+    "SC4011E0",
+    "SC4021E0",
+    "SC4031E0",
+    "SC4041E0",
+]
 HOLDOUT_SUBJECTS = {
     "SC408", "SC416", "SC424", "SC432", "SC440",
     "SC448", "SC456", "SC464", "SC472", "SC480",
@@ -46,6 +56,7 @@ HOLDOUT_SUBJECTS = {
 
 PREPROCESSING_CFG = {
     "preprocess": "bandpass",
+    "filter_channels": ("eeg", "eeg_pz"),
     "quality_control": True,
 }
 
@@ -54,7 +65,7 @@ PREPROCESSING_CFG = {
 # ---------------------------------------------------------
 @dataclass
 class AdvancedSleepFeatures:
-    """Extracts 7 additional features per 30 s epoch.
+    """Extracts additional features per 30 s epoch.
 
     Input: Preprocessed Recording whose .epochs["eeg"] and .epochs["emg"] are 2D arrays
     of shape (n_epochs, n_samples). Everything is vectorized over epochs.
@@ -84,6 +95,8 @@ class AdvancedSleepFeatures:
     emg_is_envelope: bool = False
     # Supply the ORIGINAL EDF rate; recording.fs may describe a resampled array.
     emg_native_fs: float | None = None
+    # Skew and kurtosis
+    min_stat_std: float = 1e-7  # 0.1 µV, provisional threshold
 
     # ---------- helpers ----------
     @staticmethod
@@ -95,19 +108,50 @@ class AdvancedSleepFeatures:
         nperseg = int(min(2 * fs, x.shape[-1]))  # 2 s windows -> 0.5 Hz resolution
         return welch(x, fs=fs, window="hann", nperseg=nperseg, axis=-1)
 
+    @staticmethod
+    def _safe_moments(signal: np.ndarray, min_std: float):
+        epoch_std = np.std(signal, axis=-1)
+        valid = epoch_std >= min_std
+
+        skew_values = np.full(signal.shape[0], np.nan)
+        kurt_values = np.full(signal.shape[0], np.nan)
+
+        if np.any(valid):
+            skew_values[valid] = skew(signal[valid], axis=-1, bias=False)
+            kurt_values[valid] = kurtosis(
+                signal[valid],
+                axis=-1,
+                fisher=False,
+                bias=False
+            )
+
+        return skew_values, kurt_values, valid
+
     # ---------- main ----------
     def extract(self, recording: Recording) -> Dict[str, np.ndarray]:
         eeg = np.asarray(recording.epochs["eeg"], dtype=np.float64)
         emg = np.asarray(recording.epochs["emg"], dtype=np.float64)
+        eeg_pz = np.asarray(recording.epochs["eeg_pz"], dtype=np.float64)
+        eog = np.asarray(recording.epochs["eog"], dtype=np.float64)
+        signals = {
+            "eeg": eeg,
+            "eeg_pz": eeg_pz,
+            "eog": eog,
+            "emg": emg,
+        }
 
-        if eeg.ndim != 2 or emg.ndim != 2:
-            raise ValueError("Expected EEG and EMG as 2D arrays (n_epochs, n_samples).")
-        if eeg.shape[0] != emg.shape[0]:
-            raise ValueError("EEG and EMG have a different number of epochs.")
-        if eeg.shape[1] < 2 or emg.shape[1] < 2:
-            raise ValueError("Each epoch needs at least two samples per channel.")
-        if not np.isfinite(eeg).all() or not np.isfinite(emg).all():
-            raise ValueError("EEG and EMG samples must be finite.")
+        for name, signal in signals.items():
+            if signal.ndim != 2:
+                raise ValueError(f"{name} must be a 2D array.")
+
+            if signal.shape[0] != eeg.shape[0]:
+                raise ValueError(f"{name} has a different number of epochs.")
+
+            if signal.shape[1] < 2:
+                raise ValueError(f"{name} must contain at least two samples per epoch.")
+
+            if not np.isfinite(signal).all():
+                raise ValueError(f"{name} contains non-finite values.")
 
         n_epochs, n_eeg = eeg.shape
         eeg_fs = float(getattr(recording, "fs", None) or n_eeg / self.epoch_sec)
@@ -122,7 +166,10 @@ class AdvancedSleepFeatures:
                 f"emg_is_envelope={self.emg_is_envelope}); skipping emg_median_freq."
             )
         if n_epochs == 0:
-            names = FEATURE_NAMES[:-1] if skip_emg_spectrum else FEATURE_NAMES
+            names = [
+                name for name in FEATURE_NAMES
+                if not (skip_emg_spectrum and name == "emg_median_freq")
+            ]
             return {name: np.empty(0) for name in names}
         feats: Dict[str, np.ndarray] = {}
 
@@ -175,6 +222,25 @@ class AdvancedSleepFeatures:
             med_idx = np.argmax(e_cum >= 0.5 * e_total[:, None], axis=-1)
             feats["emg_median_freq"] = np.where(e_total > 0, ef_b[med_idx], 0.0)
 
+        # ---- 6 & 7. Time-domain skewness and kurtosis ----
+        for prefix, signal in {
+            "fpz": eeg,
+            "pz": eeg_pz,
+            "eog": eog,
+        }.items():
+            skew_values, kurt_values, valid = self._safe_moments(
+                signal, self.min_stat_std
+            )
+
+            feats[f"{prefix}_skew"] = skew_values
+            feats[f"{prefix}_kurt"] = kurt_values
+
+            if not np.all(valid):
+                warnings.warn(
+                    f"{prefix}: {np.sum(~valid)} epochs have insufficient "
+                    "variability for skewness/kurtosis."
+                )
+
         return feats
 
     @staticmethod
@@ -223,16 +289,7 @@ def process_recording(track, extractor: AdvancedSleepFeatures, psg_path: Path, s
         )
 
     raw_rec = recordings[0]
-    print("Subject:", raw_rec.group, "| fs:", raw_rec.fs, "| channels:", list(raw_rec.epochs.keys()))
-    print("Raw EEG shape:", np.asarray(raw_rec.epochs["eeg"]).shape,
-          "| Raw EMG shape:", np.asarray(raw_rec.epochs["emg"]).shape)
-
-    # 1. Configure and run preprocessing (P1 Bandpass + P3/P5 Quality Control)
-    cfg = {
-        "preprocess": "bandpass",
-        "quality_control": True,
-    }
-    print("\nApplying track.preprocess(rec, cfg)...")
+    # 1. Preprocessing
     rec_processed = track.preprocess(raw_rec, cfg=PREPROCESSING_CFG)
 
     # 2. Inspect Quality Control flag masks (P3 & P5)
@@ -244,6 +301,8 @@ def process_recording(track, extractor: AdvancedSleepFeatures, psg_path: Path, s
 
     # 3. Extract features from preprocessed recording
     feats = extractor.extract(rec_processed)
+
+    # 4. Validation
     check_features(rec_processed, feats)
 
     print("\nFeature Summary:")
@@ -288,6 +347,7 @@ if __name__ == "__main__":
     pd.set_option("display.max_columns", 50)
 
     track = SleepEDFTrack()
+    track.declare_cfg_keys("filter_channels")
     #extractor = AdvancedSleepFeatures()
     extractor = AdvancedSleepFeatures(
         emg_is_envelope=True,
@@ -309,7 +369,15 @@ if __name__ == "__main__":
         if p.name[:5] not in HOLDOUT_SUBJECTS
     ]
     all_psg_files = sorted(DATA_DIR.glob("*PSG.edf"))
+    available_subjects = sorted({
+        p.name[:5] for p in all_psg_files
+    })
 
+    print("Available subject IDs:", available_subjects)
+    print(
+        "Holdout IDs present:",
+        sorted(set(available_subjects) & HOLDOUT_SUBJECTS)
+    )
     excluded_files = [
         p for p in all_psg_files
         if p.name[:5] in HOLDOUT_SUBJECTS

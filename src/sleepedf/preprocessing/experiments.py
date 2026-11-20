@@ -22,7 +22,7 @@ class EEGBandpass:
             band=(self.low_hz, self.high_hz),
             notch=None,
             order=self.order,
-            channels=("eeg",),
+            channels=("eeg","eeg_pz"),
             causal=False,
         )
 
@@ -42,7 +42,7 @@ class WaveletDenoising:
             level=self.level,
             threshold_mode=self.threshold_mode,
             threshold=None,
-            channels=("eeg",),
+            channels=("eeg","eeg_pz"),
         )
 
 @dataclass
