@@ -38,7 +38,9 @@ FEATURE_NAMES = (
     "eeg_dwt_d2_energy", "emg_wl", "emg_median_freq", "fpz_skew", "pz_skew", "eog_skew",
     "fpz_kurt", "pz_kurt", "eog_kurt", "fpz_sigma_hilbert_env_mean", "fpz_sigma_hilbert_env_p95",
     "pz_sigma_hilbert_env_mean", "pz_sigma_hilbert_env_p95", "fpz_spindle_hilbert_count", "fpz_spindle_hilbert_frac",
-    "pz_spindle_hilbert_count", "pz_spindle_hilbert_frac"
+    "pz_spindle_hilbert_count", "pz_spindle_hilbert_frac", "fpz_sw_frac75",
+    "fpz_sw_frac_rel","fpz_sw_log_ptp","pz_sw_frac75","pz_sw_frac_rel",
+    "pz_sw_log_ptp",
 )
 # Recordings to analyse. None = every *PSG.edf file in DATA_DIR.
 # To restrict the run, give a list of file prefixes, e.g. ["SC4001", "SC4002"].
@@ -485,7 +487,727 @@ def test_spindle_detector():
 
     print("Spindle detector tests passed.")
 
+# Slow waves
 
+def detect_slow_wave_candidates(
+    filtered_eeg: np.ndarray,
+    fs: float,
+    min_duration: float = 0.25,
+    max_duration: float = 1.0,
+) -> list[tuple[int, int, float]]:
+    """
+    Detect negative half-waves using zero crossings.
+
+    Returns
+    -------
+    candidates : list of (start, end, negative_peak)
+        Start and end sample indices (end exclusive).
+        negative_peak is the minimum value of the filtered
+        signal within the negative half-wave, in input units.
+    """
+
+    x = np.asarray(filtered_eeg, dtype=np.float64)
+
+    if x.ndim != 1:
+        raise ValueError("Expected a 1D EEG signal.")
+
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("Invalid sampling frequency.")
+
+    if not np.all(np.isfinite(x)):
+        raise ValueError("EEG contains non-finite values.")
+
+    if x.size < 3:
+        return []
+
+    # Positive-to-negative crossings
+    neg_crossings = np.where(
+        (x[:-1] >= 0) & (x[1:] < 0)
+    )[0] + 1
+
+    # Negative-to-positive crossings
+    pos_crossings = np.where(
+        (x[:-1] < 0) & (x[1:] >= 0)
+    )[0] + 1
+
+    candidates = []
+
+    for start in neg_crossings:
+
+        # Find the next negative-to-positive crossing
+        idx = np.searchsorted(pos_crossings, start)
+
+        if idx >= len(pos_crossings):
+            continue
+
+        end = pos_crossings[idx]
+
+        duration = (end - start) / fs
+
+        if not min_duration <= duration <= max_duration:
+            continue
+
+        segment = x[start:end]
+
+        negative_peak = np.min(segment)
+
+        candidates.append(
+            (int(start), int(end), float(negative_peak))
+        )
+
+    return candidates
+
+def compute_segmented_slow_wave_signal(
+    eeg_epochs: np.ndarray,
+    fs: float,
+    epoch_onsets: np.ndarray,
+    sw_band=(0.5, 4.0),
+) -> np.ndarray:
+    """
+    Bandpass-filter EEG for slow-wave detection.
+
+    Filtering is performed separately on each
+    continuous run of epochs to avoid filtering
+    across missing temporal intervals.
+    """
+
+    eeg_epochs = np.asarray(eeg_epochs, dtype=np.float64)
+
+    if eeg_epochs.ndim != 2:
+        raise ValueError("Expected EEG shape (n_epochs, n_samples).")
+
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("Invalid sampling frequency.")
+
+    if not (0 < sw_band[0] < sw_band[1] < fs / 2):
+        raise ValueError("Invalid slow-wave frequency band.")
+
+    n_epochs, n_samples = eeg_epochs.shape
+
+    if len(epoch_onsets) != n_epochs:
+        raise ValueError("Mismatch between EEG and epoch onsets.")
+
+    if not np.all(np.isfinite(eeg_epochs)):
+        raise ValueError("EEG contains non-finite values.")
+
+    if n_epochs == 0:
+        return np.empty_like(eeg_epochs)
+
+    runs = find_continuous_epoch_runs(
+        epoch_onsets,
+        n_samples,
+    )
+
+    sos = butter(
+        4,
+        sw_band,
+        btype="bandpass",
+        fs=fs,
+        output="sos",
+    )
+
+    filtered_eeg = np.empty_like(eeg_epochs)
+
+    for run_start, run_end in runs:
+
+        continuous_segment = eeg_epochs[
+            run_start:run_end
+        ].reshape(-1)
+
+        filtered_segment = sosfiltfilt(
+            sos,
+            continuous_segment,
+        )
+
+        filtered_eeg[run_start:run_end] = (
+            filtered_segment.reshape(
+                run_end - run_start,
+                n_samples,
+            )
+        )
+
+    return filtered_eeg
+
+def detect_segmented_slow_waves(
+    filtered_epochs: np.ndarray,
+    fs: float,
+    epoch_onsets: np.ndarray,
+) -> list[tuple[int, int, float]]:
+    """
+    Detect slow-wave candidates within continuous EEG runs.
+
+    Returns
+    -------
+    list of (start, end, ptp)
+        Start and end are sample indices relative to
+        the flattened epoch array (end exclusive).
+        ptp is expressed in the input signal's units.
+    """
+
+    filtered_epochs = np.asarray(
+        filtered_epochs, dtype=np.float64
+    )
+
+    if filtered_epochs.ndim != 2:
+        raise ValueError("Expected (n_epochs, n_samples).")
+
+    n_epochs, n_samples = filtered_epochs.shape
+
+    if len(epoch_onsets) != n_epochs:
+        raise ValueError("Mismatch between epochs and onsets.")
+
+    if n_epochs == 0:
+        return []
+
+    runs = find_continuous_epoch_runs(
+        epoch_onsets,
+        n_samples,
+    )
+
+    all_candidates = []
+
+    for run_start, run_end in runs:
+
+        segment = filtered_epochs[
+            run_start:run_end
+        ].reshape(-1)
+
+        # 1. Detect negative half-waves
+        negative_half_waves = detect_slow_wave_candidates(
+            segment,
+            fs,
+        )
+
+        # 2. Associate each negative half-wave with
+        #    the following positive half-wave
+        events = compute_slow_wave_ptp(
+            segment,
+            negative_half_waves,
+        )
+
+        # 3. Convert local indices into global indices
+        offset = run_start * n_samples
+
+        for start, end, ptp in events:
+            all_candidates.append(
+                (start + offset, end + offset, ptp)
+            )
+
+    return all_candidates
+
+def test_slow_wave_filter():
+    fs = 100.0
+    n_samples = 3000  # 30 seconds per epoch
+
+    t = np.arange(n_samples) / fs
+
+    # Test 1: Preserve slow waves at 1 Hz
+    slow_signal = 50e-6 * np.sin(2 * np.pi * 1.0 * t)
+    eeg_epochs = slow_signal.reshape(1, -1)
+
+    filtered = compute_segmented_slow_wave_signal(
+        eeg_epochs,
+        fs,
+        epoch_onsets=np.array([0]),
+    )
+
+    # Ignore filter edge effects
+    original_rms = np.sqrt(np.mean(slow_signal[500:-500] ** 2))
+    filtered_rms = np.sqrt(np.mean(filtered[0, 500:-500] ** 2))
+
+    ratio_1hz = filtered_rms / original_rms
+
+    print(f"1 Hz amplitude ratio: {ratio_1hz:.3f}")
+
+    assert 0.90 < ratio_1hz < 1.10
+
+    # Test 2: Attenuate 10 Hz oscillations
+    fast_signal = 50e-6 * np.sin(2 * np.pi * 10.0 * t)
+
+    filtered_fast = compute_segmented_slow_wave_signal(
+        fast_signal.reshape(1, -1),
+        fs,
+        epoch_onsets=np.array([0]),
+    )
+
+    original_rms = np.sqrt(np.mean(fast_signal[500:-500] ** 2))
+    filtered_rms = np.sqrt(np.mean(filtered_fast[0, 500:-500] ** 2))
+
+    ratio_10hz = filtered_rms / original_rms
+
+    print(f"10 Hz amplitude ratio: {ratio_10hz:.3f}")
+
+    assert ratio_10hz < 0.10
+
+    # Test 3: Respect discontinuities between epochs
+    eeg_epochs = np.vstack([
+        slow_signal,
+        2 * slow_signal,
+        3 * slow_signal,
+    ])
+
+    # Epoch 3 is not adjacent to epoch 2
+    epoch_onsets = np.array([0, 3000, 9000])
+
+    filtered = compute_segmented_slow_wave_signal(
+        eeg_epochs,
+        fs,
+        epoch_onsets,
+    )
+
+    # Filtering all epochs together would incorrectly
+    # connect epochs 2 and 3.
+    separate_epoch = compute_segmented_slow_wave_signal(
+        eeg_epochs[2:3],
+        fs,
+        epoch_onsets=np.array([9000]),
+    )
+
+    assert np.allclose(
+        filtered[2],
+        separate_epoch[0],
+        rtol=1e-6,
+        atol=1e-12,
+    )
+
+    print("Slow-wave filtering tests passed.")
+
+def test_segmented_slow_wave_detector():
+    fs = 100.0
+    n_samples = 3000  # 30 seconds
+
+    # Continuous 60-second signal: two consecutive epochs
+    t = np.arange(2 * n_samples) / fs
+
+    # 1 Hz oscillation, 100 µV peak-to-peak
+    signal = 50e-6 * np.sin(2 * np.pi * (t - 0.25))
+
+    eeg_epochs = signal.reshape(2, n_samples)
+
+    # Test 1: Consecutive epochs
+    candidates = detect_segmented_slow_waves(
+        eeg_epochs,
+        fs,
+        epoch_onsets=np.array([0, 3000]),
+    )
+    # All detected events must have positive ptp amplitudes
+    assert all(ptp > 0 for _, _, ptp in candidates)
+
+    # For a +/-50 µV sine wave, expected ptp is 100 µV
+    assert all(
+        np.isclose(ptp * 1e6, 100.0, atol=1.0)
+        for _, _, ptp in candidates
+    )
+    # A wave must be allowed to cross the epoch boundary.
+    crossing_waves = [
+        (start, end, ptp)
+        for start, end, ptp in candidates
+        if start < 3000 < end
+    ]
+
+    assert len(crossing_waves) >= 1
+
+    print(
+        "Waves crossing consecutive epoch boundary:",
+        len(crossing_waves),
+    )
+
+    # Test 2: Non-consecutive epochs
+    candidates_gap = detect_segmented_slow_waves(
+        eeg_epochs,
+        fs,
+        epoch_onsets=np.array([0, 9000]),
+    )
+
+    # No wave may cross the discontinuity.
+    crossing_gap = [
+        (start, end, ptp)
+        for start, end, ptp in candidates_gap
+        if start < 3000 < end
+    ]
+
+    assert len(crossing_gap) == 0
+
+    print("Waves crossing temporal gap:", len(crossing_gap))
+
+    # Test 3: Check global sample indices
+    for start, end, ptp in candidates_gap:
+        assert 0 <= start < end <= 6000
+        assert ptp > 0
+
+    print("Segmented slow-wave detector tests passed.")
+
+def test_negative_half_wave_detector():
+    fs = 100.0
+    t = np.arange(0, 3, 1 / fs)
+
+    # 1 Hz sine wave, amplitude +/- 50 µV
+    signal = 50e-6 * np.sin(2 * np.pi * t)
+
+    candidates = detect_slow_wave_candidates(
+        signal,
+        fs,
+    )
+
+    assert len(candidates) >= 1
+
+    for start, end, negative_peak in candidates:
+        duration = (end - start) / fs
+
+        assert np.isclose(duration, 0.5, atol=0.02)
+        assert np.isclose(
+            negative_peak * 1e6,
+            -50.0,
+            atol=1.0,
+        )
+
+    # 10 Hz oscillations should be rejected
+    fast_signal = 50e-6 * np.sin(2 * np.pi * 10 * t)
+
+    fast_candidates = detect_slow_wave_candidates(
+        fast_signal,
+        fs,
+    )
+
+    assert len(fast_candidates) == 0
+
+    print("Negative half-wave detector tests passed.")
+
+def compute_slow_wave_ptp(
+    filtered_eeg: np.ndarray,
+    candidates: list[tuple[int, int, float]],
+) -> list[tuple[int, int, float]]:
+    """
+    Associate each negative half-wave with the following
+    positive half-wave and compute peak-to-peak amplitude.
+
+    Parameters
+    ----------
+    filtered_eeg : 1D array
+        Filtered continuous EEG signal.
+    candidates : list
+        (start, end, negative_peak) from the detector.
+
+    Returns
+    -------
+    events : list of (start, end, ptp)
+        Complete events spanning a negative half-wave
+        followed by a positive half-wave.
+        ptp is expressed in the input signal's units.
+    """
+
+    x = np.asarray(filtered_eeg, dtype=np.float64)
+
+    # Positive-to-negative zero crossings
+    neg_crossings = np.where(
+        (x[:-1] >= 0) & (x[1:] < 0)
+    )[0] + 1
+
+    events = []
+
+    for start, neg_end, negative_peak in candidates:
+
+        # Find the next positive-to-negative crossing,
+        # which closes the following positive half-wave.
+        idx = np.searchsorted(
+            neg_crossings,
+            neg_end,
+        )
+
+        if idx >= len(neg_crossings):
+            continue
+
+        event_end = int(neg_crossings[idx])
+
+        if event_end <= neg_end:
+            continue
+
+        positive_segment = x[neg_end:event_end]
+
+        if positive_segment.size == 0:
+            continue
+
+        positive_peak = float(np.max(positive_segment))
+
+        ptp = positive_peak - negative_peak
+
+        events.append(
+            (int(start), event_end, float(ptp))
+        )
+
+    return events
+
+def test_slow_wave_ptp():
+    fs = 100.0
+    t = np.arange(0, 4, 1 / fs)
+
+    # 1 Hz sine wave, +/- 50 µV
+    signal = 50e-6 * np.sin(2 * np.pi * t)
+
+    candidates = detect_slow_wave_candidates(
+        signal,
+        fs,
+    )
+
+    events = compute_slow_wave_ptp(
+        signal,
+        candidates,
+    )
+
+    assert len(events) >= 1
+
+    for start, end, ptp in events:
+        duration = (end - start) / fs
+
+        assert np.isclose(
+            duration,
+            1.0,
+            atol=0.02,
+        )
+
+        assert np.isclose(
+            ptp * 1e6,
+            100.0,
+            atol=1.0,
+        )
+
+    print("Slow-wave peak-to-peak tests passed.")
+
+def aggregate_slow_wave_features(
+    candidates,
+    n_epochs,
+    n_samples,
+    fs,
+):
+    """
+    Convert slow-wave events into epoch-level features.
+
+    Returns three arrays:
+        sw_frac75
+        sw_frac_rel
+        sw_log_ptp
+    """
+    covered75 = np.zeros(
+        (n_epochs, n_samples),
+        dtype=bool,
+    )
+
+    threshold75 = 75e-6
+    amplitudes = np.array(
+        [ptp for start, end, ptp in candidates],
+        dtype=float,
+    )
+
+    threshold_rel = (
+        2.0 * np.median(amplitudes)
+        if len(amplitudes) > 0
+        else np.inf
+    )
+
+    covered_rel = np.zeros(
+        (n_epochs, n_samples),
+        dtype=bool,
+    )
+    ptp_sum = np.zeros(n_epochs, dtype=float)
+    ptp_count = np.zeros(n_epochs, dtype=int)
+    for start, end, ptp in candidates:
+
+        first_epoch = start // n_samples
+        last_epoch = (end - 1) // n_samples
+        # Assign the amplitude to the epoch where the event starts
+        ptp_sum[first_epoch] += ptp * 1e6
+        ptp_count[first_epoch] += 1
+        for epoch_idx in range(first_epoch, last_epoch + 1):
+
+            local_start = max(
+                start,
+                epoch_idx * n_samples,
+            ) - epoch_idx * n_samples
+
+            local_end = min(
+                end,
+                (epoch_idx + 1) * n_samples,
+            ) - epoch_idx * n_samples
+
+            # Fixed threshold: 75 µV
+            if ptp > threshold75:
+                covered75[
+                    epoch_idx,
+                    local_start:local_end,
+                ] = True
+
+            # Relative threshold: 2 × median amplitude
+            if ptp > threshold_rel:
+                covered_rel[
+                    epoch_idx,
+                    local_start:local_end,
+                ] = True
+
+    sw_frac75 = covered75.mean(axis=1)
+    sw_frac_rel = covered_rel.mean(axis=1)
+
+    mean_ptp = np.divide(
+        ptp_sum,
+        ptp_count,
+        out=np.zeros(n_epochs, dtype=float),
+        where=ptp_count > 0,
+    )
+
+    sw_log_ptp = np.log1p(mean_ptp)
+
+    return sw_frac75, sw_frac_rel, sw_log_ptp
+
+def compute_slow_wave_features(raw_rec):
+    """
+    Compute six slow-wave features from raw EEG.
+    """
+
+    fs = float(raw_rec.fs)
+    epoch_onsets = np.asarray(raw_rec.meta["epoch_onsets"])
+
+    features = {}
+
+    for prefix, channel in {
+        "fpz": "eeg",
+        "pz": "eeg_pz",
+    }.items():
+
+        raw_eeg = np.asarray(
+            raw_rec.epochs[channel],
+            dtype=np.float64,
+        )
+
+        n_epochs, n_samples = raw_eeg.shape
+
+        filtered = compute_segmented_slow_wave_signal(
+            raw_eeg,
+            fs,
+            epoch_onsets,
+        )
+
+        candidates = detect_segmented_slow_waves(
+            filtered,
+            fs,
+            epoch_onsets,
+        )
+
+        frac75, frac_rel, log_ptp = aggregate_slow_wave_features(
+            candidates,
+            n_epochs,
+            n_samples,
+            fs,
+        )
+
+        features[f"{prefix}_sw_frac75"] = frac75
+        features[f"{prefix}_sw_frac_rel"] = frac_rel
+        features[f"{prefix}_sw_log_ptp"] = log_ptp
+
+    return features
+
+
+def test_slow_wave_frac75():
+
+    fs = 100.0
+    n_samples = 3000
+    n_epochs = 2
+
+    candidates = [
+        (200, 500, 100e-6),
+        (2800, 3200, 90e-6),
+        (3500, 3800, 50e-6),
+    ]
+
+    frac75, frac_rel, log_ptp = aggregate_slow_wave_features(
+        candidates,
+        n_epochs,
+        n_samples,
+        fs,
+    )
+
+    expected = np.array([
+        500 / 3000,
+        200 / 3000,
+    ])
+
+    np.testing.assert_allclose(
+        frac75,
+        expected,
+        rtol=1e-6,
+    )
+
+    print("Slow-wave frac75 test passed.")
+
+def test_slow_wave_frac_rel():
+    candidates = [
+        (200, 500, 100e-6),
+        (2800, 3200, 90e-6),
+        (3500, 3800, 50e-6),
+    ]
+
+    frac75, frac_rel, log_ptp = aggregate_slow_wave_features(
+        candidates,
+        n_epochs=2,
+        n_samples=3000,
+        fs=100.0,
+    )
+
+    np.testing.assert_allclose(
+        frac_rel,
+        [0.0, 0.0],
+    )
+
+    # Additional test: one event exceeds twice the median.
+    candidates = [
+        (200, 500, 200e-6),
+        (1000, 1200, 40e-6),
+        (3500, 3800, 30e-6),
+    ]
+
+    # Median = 40 µV, relative threshold = 80 µV.
+    # Only the first event qualifies.
+    frac75, frac_rel, log_ptp = aggregate_slow_wave_features(
+        candidates,
+        n_epochs=2,
+        n_samples=3000,
+        fs=100.0,
+    )
+
+    np.testing.assert_allclose(
+        frac_rel,
+        [300 / 3000, 0.0],
+    )
+
+    print("Slow-wave frac_rel test passed.")
+
+def test_slow_wave_log_ptp():
+
+    candidates = [
+        (200, 500, 40e-6),
+        (1000, 1200, 80e-6),
+        (2800, 3200, 120e-6),
+    ]
+
+    frac75, frac_rel, log_ptp = aggregate_slow_wave_features(
+        candidates,
+        n_epochs=3,
+        n_samples=3000,
+        fs=100.0,
+    )
+
+    expected = np.array([
+        np.log1p(80.0),
+        0.0,
+        0.0,
+    ])
+
+    np.testing.assert_allclose(
+        log_ptp,
+        expected,
+        rtol=1e-6,
+        atol=1e-10,
+    )
+
+    print("Slow-wave log_ptp test passed.")
 # ---------------------------------------------------------
 # Feature extractor
 # ---------------------------------------------------------
@@ -741,6 +1463,13 @@ class AdvancedSleepFeatures:
 
             feats[f"{prefix}_spindle_hilbert_count"] = spindle_count
             feats[f"{prefix}_spindle_hilbert_frac"] = spindle_frac
+
+            # ---- 10. Slow-wave features ----
+            slow_wave_features = compute_slow_wave_features(
+                raw_recording
+            )
+
+            feats.update(slow_wave_features)
         
         expected = set(FEATURE_NAMES)
 
@@ -794,7 +1523,6 @@ def check_features(rec: Recording, feats: Dict[str, np.ndarray], epoch_idx: int 
         )
     print(f"Checks passed (n_epochs={n_epochs}, eeg_fs={fs:.1f} Hz, "
           f"manual rel_delta={manual:.4f}).")
-
 
 # ---------------------------------------------------------
 # Per-recording pipeline
