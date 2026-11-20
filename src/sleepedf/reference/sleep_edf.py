@@ -312,6 +312,7 @@ class SleepEDFTrack(TrackAdapter):
             id_to_stage = {i: RK_TO_AASM[k] for k, i in ev_id.items()}
             ep = {k: [] for k in data}
             labels = []
+            epoch_onsets = []
             for e in events:
                 stage = id_to_stage.get(e[2])
                 if stage is None:
@@ -328,6 +329,7 @@ class SleepEDFTrack(TrackAdapter):
                     for k in data:
                         ep[k].append(segs[k])
                     labels.append(stage)
+                    epoch_onsets.append(onset)
             subj = os.path.basename(psg)[:5]         # 'SC4ss' -> subject id
             # the leakage GROUP is the subject (both nights must stay together across
             # train/test), but two nights share that group -- write_submission() needs a
@@ -340,6 +342,7 @@ class SleepEDFTrack(TrackAdapter):
                                   meta={
                                     "record": night_id,
                                     "continuous_eeg_bandpass": continuous_eeg_bandpass,
+                                    "epoch_onsets": np.array(epoch_onsets, dtype=np.int64)
                                 }))
         return recs
 

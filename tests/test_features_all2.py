@@ -11,7 +11,7 @@ from scipy.signal import welch
 import json
 from datetime import datetime
 from scipy.stats import skew, kurtosis
-
+from scipy.signal import butter, sosfiltfilt, hilbert
 
 # ---------------------------------------------------------
 # Path setup & imports
@@ -36,7 +36,9 @@ DATA_DIR = Path(r"G:\My Drive\CM2013\data_cache\sleep_edf\physionet-sleep-data")
 FEATURE_NAMES = (
     "eeg_rel_delta", "eeg_rel_sigma", "eeg_sef_95", "eeg_zcr",
     "eeg_dwt_d2_energy", "emg_wl", "emg_median_freq", "fpz_skew", "pz_skew", "eog_skew",
-    "fpz_kurt", "pz_kurt", "eog_kurt"
+    "fpz_kurt", "pz_kurt", "eog_kurt", "fpz_sigma_hilbert_env_mean", "fpz_sigma_hilbert_env_p95",
+    "pz_sigma_hilbert_env_mean", "pz_sigma_hilbert_env_p95", "fpz_spindle_hilbert_count", "fpz_spindle_hilbert_frac",
+    "pz_spindle_hilbert_count", "pz_spindle_hilbert_frac"
 )
 # Recordings to analyse. None = every *PSG.edf file in DATA_DIR.
 # To restrict the run, give a list of file prefixes, e.g. ["SC4001", "SC4002"].
@@ -59,6 +61,430 @@ PREPROCESSING_CFG = {
     "filter_channels": ("eeg", "eeg_pz"),
     "quality_control": True,
 }
+
+# Spindles
+def compute_sigma_envelope(
+    eeg: np.ndarray,
+    fs: float,
+    sigma_band=(11.0, 16.0),
+) -> np.ndarray:
+    """
+    Compute the Hilbert amplitude envelope in the sigma band.
+    Filtering is done separately on each epoch which can introduce edge effects. 
+    For the final detection of spindles, we will use a continuous treatment when epochs are stitched together.
+
+    Parameters
+    ----------
+    eeg : array, shape (n_epochs, n_samples)
+        Preprocessed EEG signal.
+    fs : float
+        Sampling frequency in Hz.
+
+    Returns
+    -------
+    envelope : array, shape (n_epochs, n_samples)
+        Instantaneous sigma-band amplitude.
+    """
+
+    if eeg.ndim != 2:
+        raise ValueError("EEG must have shape (n_epochs, n_samples).")
+
+    if not (0 < sigma_band[0] < sigma_band[1] < fs / 2):
+        raise ValueError("Invalid sigma band for the sampling frequency.")
+
+    sos = butter(
+        4,
+        sigma_band,
+        btype="bandpass",
+        fs=fs,
+        output="sos",
+    )
+
+    sigma_filtered = sosfiltfilt(sos, eeg, axis=-1)
+
+    envelope = np.abs(
+        hilbert(sigma_filtered, axis=-1)
+    )
+
+    return envelope
+
+def compute_sigma_envelope_features(
+    envelope: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Compute log-normalized sigma envelope features.
+
+    Normalization uses the median envelope
+    across the complete recording.
+    """
+
+    night_median = np.median(envelope)
+
+    if not np.isfinite(night_median) or night_median <= 0:
+        raise ValueError("Invalid night median.")
+
+    normalized = envelope / night_median
+
+    eps = np.finfo(float).tiny
+
+    env_mean = np.log(
+        np.maximum(np.mean(normalized, axis=1), eps)
+    )
+
+    env_p95 = np.log(
+        np.maximum(np.percentile(normalized, 95, axis=1), eps)
+    )
+
+    return env_mean, env_p95
+
+def compute_continuous_sigma_envelope(
+    eeg_epochs: np.ndarray,
+    fs: float,
+    sigma_band=(11.0, 16.0),
+) -> np.ndarray:
+    """
+    Compute sigma Hilbert envelope on consecutive EEG epochs.
+
+    IMPORTANT:
+    eeg_epochs must contain truly consecutive epochs
+    without missing intervals.
+    """
+
+    if eeg_epochs.ndim != 2:
+        raise ValueError("Expected a 2D array.")
+
+    n_epochs, n_samples = eeg_epochs.shape
+
+    if n_epochs == 0:
+        return np.empty_like(eeg_epochs, dtype=float)
+
+    continuous_eeg = eeg_epochs.reshape(-1)
+
+    sos = butter(
+        4,
+        sigma_band,
+        btype="bandpass",
+        fs=fs,
+        output="sos",
+    )
+
+    sigma_filtered = sosfiltfilt(
+        sos,
+        continuous_eeg,
+    )
+
+    envelope = np.abs(
+        hilbert(sigma_filtered)
+    )
+
+    return envelope.reshape(n_epochs, n_samples)
+
+def compute_segmented_sigma_envelope(
+    eeg_epochs: np.ndarray,
+    fs: float,
+    epoch_onsets: np.ndarray,
+    sigma_band=(11.0, 16.0),
+) -> np.ndarray:
+    """
+    Compute sigma Hilbert envelope across contiguous epochs,
+    without filtering across missing temporal intervals.
+    """
+
+    n_epochs, n_samples = eeg_epochs.shape
+
+    if len(epoch_onsets) != n_epochs:
+        raise ValueError("Mismatch between epochs and onset positions.")
+
+    if n_epochs == 0:
+        return np.empty_like(eeg_epochs, dtype=float)
+
+    differences = np.diff(epoch_onsets)
+
+    if np.any(differences <= 0):
+        raise ValueError("Epoch onsets must be strictly increasing.")
+
+    # Identify boundaries between non-consecutive epochs
+    breaks = np.where(differences != n_samples)[0] + 1
+
+    starts = np.r_[0, breaks]
+    ends = np.r_[breaks, n_epochs]
+
+    sos = butter(
+        4,
+        sigma_band,
+        btype="bandpass",
+        fs=fs,
+        output="sos",
+    )
+
+    envelope = np.empty_like(eeg_epochs, dtype=float)
+
+    for start, end in zip(starts, ends):
+
+        segment = eeg_epochs[start:end].reshape(-1)
+
+        filtered = sosfiltfilt(sos, segment)
+
+        segment_envelope = np.abs(hilbert(filtered))
+
+        envelope[start:end] = segment_envelope.reshape(
+            end - start, n_samples
+        )
+
+    return envelope
+
+def detect_spindles_from_envelope(
+    envelope: np.ndarray,
+    fs: float,
+    min_duration: float = 0.5,
+    max_duration: float = 2.0,
+    merge_gap: float = 1.0,
+) -> list[tuple[int, int]]:
+    """
+    Detect sleep spindles from a 1D Hilbert amplitude envelope.
+
+    Returns:
+        List of (start, end) sample indices.
+        End indices are exclusive.
+    """
+    envelope = np.asarray(envelope, dtype=np.float64)
+
+    if envelope.ndim != 1:
+        raise ValueError("Envelope must be 1D.")
+
+    if fs <= 0:
+        raise ValueError("Sampling frequency must be positive.")
+
+    if not np.all(np.isfinite(envelope)):
+        raise ValueError("Envelope contains non-finite values.")
+
+    if envelope.size == 0:
+        return []
+
+    mean_amp = np.mean(envelope)
+    std_amp = np.std(envelope)
+
+    low_threshold = mean_amp + std_amp
+    high_threshold = mean_amp + 3.0 * std_amp
+
+    # Identify intervals above the lower threshold.
+    above_low = envelope > low_threshold
+
+    changes = np.diff(
+        np.concatenate(([False], above_low, [False])).astype(int)
+    )
+
+    starts = np.where(changes == 1)[0]
+    ends = np.where(changes == -1)[0]
+
+    # Keep only intervals reaching the higher threshold.
+    candidates = []
+
+    for start, end in zip(starts, ends):
+        if np.any(envelope[start:end] > high_threshold):
+            candidates.append((int(start), int(end)))
+
+    # Merge candidates separated by less than merge_gap.
+    merged = []
+
+    for start, end in candidates:
+        if merged and (start - merged[-1][1]) / fs < merge_gap:
+            previous_start, previous_end = merged[-1]
+            merged[-1] = (previous_start, end)
+        else:
+            merged.append((start, end))
+
+    # Apply duration criteria after merging.
+    spindles = []
+
+    for start, end in merged:
+        duration = (end - start) / fs
+
+        if min_duration <= duration <= max_duration:
+            spindles.append((start, end))
+
+    return spindles
+
+def compute_spindle_epoch_features(
+    spindles: list[tuple[int, int]],
+    n_epochs: int,
+    n_samples: int,
+) -> tuple[np.ndarray, np.ndarray]:
+
+    spindle_count = np.zeros(n_epochs, dtype=int)
+    spindle_frac = np.zeros(n_epochs, dtype=float)
+
+    for start, end in spindles:
+
+        # Assign spindle count to the epoch where it starts
+        start_epoch = start // n_samples
+
+        if start_epoch >= n_epochs:
+            raise ValueError("Spindle starts outside the recording.")
+
+        spindle_count[start_epoch] += 1
+
+        # Distribute spindle duration across overlapping epochs
+        first_epoch = start // n_samples
+        last_epoch = (end - 1) // n_samples
+
+        for epoch_idx in range(first_epoch, last_epoch + 1):
+
+            epoch_start = epoch_idx * n_samples
+            epoch_end = epoch_start + n_samples
+
+            overlap = max(
+                0,
+                min(end, epoch_end) - max(start, epoch_start)
+            )
+
+            spindle_frac[epoch_idx] += overlap / n_samples
+
+    return spindle_count, spindle_frac
+
+def find_continuous_epoch_runs(
+    epoch_onsets: np.ndarray,
+    n_samples: int,
+) -> list[tuple[int, int]]:
+
+    epoch_onsets = np.asarray(epoch_onsets)
+
+    if epoch_onsets.ndim != 1:
+        raise ValueError("epoch_onsets must be 1D.")
+
+    if n_samples <= 0:
+        raise ValueError("n_samples must be positive.")
+
+    if len(epoch_onsets) == 0:
+        return []
+
+    differences = np.diff(epoch_onsets)
+
+    if np.any(differences <= 0):
+        raise ValueError("Epoch onsets must be strictly increasing.")
+
+    # A break occurs when consecutive epochs are not adjacent.
+    breaks = np.where(differences != n_samples)[0] + 1
+
+    starts = np.concatenate(([0], breaks))
+    ends = np.concatenate((breaks, [len(epoch_onsets)]))
+
+    return list(zip(starts.tolist(), ends.tolist()))
+
+def compute_spindle_features_from_envelope(
+    envelope: np.ndarray,
+    epoch_onsets: np.ndarray,
+    fs: float,
+) -> tuple[np.ndarray, np.ndarray]:
+
+    n_epochs, n_samples = envelope.shape
+
+    runs = find_continuous_epoch_runs(
+        epoch_onsets,
+        n_samples,
+    )
+
+    spindle_count = np.zeros(n_epochs, dtype=int)
+    spindle_frac = np.zeros(n_epochs, dtype=float)
+
+    for run_start, run_end in runs:
+
+        # Extract the envelope of one continuous segment.
+        run_envelope = envelope[run_start:run_end].reshape(-1)
+
+        # Detect spindles on the continuous segment.
+        spindles = detect_spindles_from_envelope(
+            run_envelope,
+            fs,
+        )
+
+        # Convert detected events into epoch-level features.
+        run_count, run_frac = compute_spindle_epoch_features(
+            spindles,
+            n_epochs=run_end - run_start,
+            n_samples=n_samples,
+        )
+
+        spindle_count[run_start:run_end] = run_count
+        spindle_frac[run_start:run_end] = run_frac
+
+    return spindle_count, spindle_frac
+
+def test_spindle_detector():
+    fs = 100.0
+    envelope = np.ones(3000)
+
+    # Artificial spindle: 10.0 to 11.0 seconds
+    envelope[1000:1100] = 10.0
+    spindles = detect_spindles_from_envelope(envelope, fs)
+
+    assert spindles == [(1000, 1100)]
+
+    # Two events separated by 0.4 seconds
+    envelope = np.ones(3000)
+
+    envelope[1000:1060] = 10.0
+    envelope[1100:1160] = 10.0
+
+    spindles = detect_spindles_from_envelope(envelope, fs)
+
+    assert spindles == [(1000, 1160)]
+
+    # Artificial spindle crossing the 30-second epoch boundary
+    envelope = np.ones(6000)
+
+    # Spindle from 29.6 s to 30.5 s
+    envelope[2960:3050] = 10.0
+
+    spindles = detect_spindles_from_envelope(envelope, fs)
+
+    assert spindles == [(2960, 3050)]
+    
+    # Test spindle attribution to epochs
+    counts, fractions = compute_spindle_epoch_features(
+        spindles=[(2960, 3050)],
+        n_epochs=2,
+        n_samples=3000,
+    )
+
+    assert np.array_equal(counts, [1, 0])
+    assert np.allclose(
+        fractions,
+        [40 / 3000, 50 / 3000]
+    )
+
+    # Test identification of continuous epoch runs
+    epoch_onsets = np.array([0, 3000, 6000, 12000, 15000])
+
+    runs = find_continuous_epoch_runs(
+        epoch_onsets,
+        n_samples=3000,
+    )
+
+    assert runs == [(0, 3), (3, 5)]
+
+    # Test spindle feature extraction on continuous epochs
+    envelope = np.ones((2, 3000))
+
+    # One spindle crossing the epoch boundary
+    envelope.reshape(-1)[2960:3050] = 10.0
+
+    epoch_onsets = np.array([0, 3000])
+
+    counts, fractions = compute_spindle_features_from_envelope(
+        envelope,
+        epoch_onsets,
+        fs=100.0,
+    )
+
+    assert np.array_equal(counts, [1, 0])
+    assert np.allclose(
+        fractions,
+        [40 / 3000, 50 / 3000],
+    )
+
+    print("Spindle detector tests passed.")
+
 
 # ---------------------------------------------------------
 # Feature extractor
@@ -128,7 +554,7 @@ class AdvancedSleepFeatures:
         return skew_values, kurt_values, valid
 
     # ---------- main ----------
-    def extract(self, recording: Recording) -> Dict[str, np.ndarray]:
+    def extract(self, recording: Recording, raw_recording: Recording | None = None,) -> Dict[str, np.ndarray]:
         eeg = np.asarray(recording.epochs["eeg"], dtype=np.float64)
         emg = np.asarray(recording.epochs["emg"], dtype=np.float64)
         eeg_pz = np.asarray(recording.epochs["eeg_pz"], dtype=np.float64)
@@ -240,7 +666,91 @@ class AdvancedSleepFeatures:
                     f"{prefix}: {np.sum(~valid)} epochs have insufficient "
                     "variability for skewness/kurtosis."
                 )
+        # ---- 8. Sigma Hilbert envelope features ----
+        for prefix, signal in {
+            "fpz": eeg,
+            "pz": eeg_pz,
+        }.items():
 
+            envelope = compute_sigma_envelope(
+                signal,
+                eeg_fs,
+                sigma_band=self.sigma_band,
+            )
+
+            env_mean, env_p95 = compute_sigma_envelope_features(
+                envelope
+            )
+
+            feats[f"{prefix}_sigma_hilbert_env_mean"] = env_mean
+            feats[f"{prefix}_sigma_hilbert_env_p95"] = env_p95
+        # ---- 9. Continuous Hilbert spindle features ----
+        if raw_recording is None:
+            raise ValueError(
+                "raw_recording is required for continuous spindle features."
+            )
+
+        epoch_onsets = np.asarray(
+            raw_recording.meta["epoch_onsets"]
+        )
+
+        raw_fs = float(raw_recording.fs)
+        processed_onsets = np.asarray(
+            recording.meta["epoch_onsets"]
+        )
+
+        assert np.array_equal(
+            epoch_onsets,
+            processed_onsets
+        ), "Raw and processed epochs are not aligned."
+
+        assert np.isclose(
+            raw_fs,
+            eeg_fs
+        ), "Raw and processed sampling rates differ."
+        
+        for prefix, channel in {
+            "fpz": "eeg",
+            "pz": "eeg_pz",
+        }.items():
+
+            raw_eeg = np.asarray(
+                raw_recording.epochs[channel],
+                dtype=np.float64,
+            )
+
+            if raw_eeg.shape != (n_epochs, n_eeg):
+                raise ValueError(
+                    f"{channel}: raw and processed EEG shapes differ."
+                )
+
+            envelope = compute_segmented_sigma_envelope(
+                raw_eeg,
+                raw_fs,
+                epoch_onsets,
+                sigma_band=self.sigma_band,
+            )
+
+            spindle_count, spindle_frac = (
+                compute_spindle_features_from_envelope(
+                    envelope,
+                    epoch_onsets,
+                    raw_fs,
+                )
+            )
+
+            feats[f"{prefix}_spindle_hilbert_count"] = spindle_count
+            feats[f"{prefix}_spindle_hilbert_frac"] = spindle_frac
+        
+        expected = set(FEATURE_NAMES)
+
+        if skip_emg_spectrum:
+            expected.remove("emg_median_freq")
+
+        assert set(feats) == expected, (
+            f"Missing: {expected - set(feats)}; "
+            f"Unexpected: {set(feats) - expected}"
+        )
         return feats
 
     @staticmethod
@@ -269,6 +779,19 @@ def check_features(rec: Recording, feats: Dict[str, np.ndarray], epoch_idx: int 
     assert np.isclose(manual, feats["eeg_rel_delta"][epoch_idx], rtol=1e-3, atol=1e-4), (
         f"Mismatch: manual={manual:.6f}, extracted={feats['eeg_rel_delta'][epoch_idx]:.6f}"
     )
+    for prefix in ("fpz", "pz"):
+        counts = feats[f"{prefix}_spindle_hilbert_count"]
+        fractions = feats[f"{prefix}_spindle_hilbert_frac"]
+
+        assert np.all(counts >= 0)
+        assert np.all(counts == np.floor(counts))
+
+        assert np.all((fractions >= 0) & (fractions <= 1))
+
+        print(
+            f"{prefix}: {counts.sum()} spindle events, "
+            f"{np.sum(counts > 0)} epochs with spindle onsets"
+        )
     print(f"Checks passed (n_epochs={n_epochs}, eeg_fs={fs:.1f} Hz, "
           f"manual rel_delta={manual:.4f}).")
 
@@ -288,40 +811,49 @@ def process_recording(track, extractor: AdvancedSleepFeatures, psg_path: Path, s
             f"No recording returned for {psg_path.name}"
         )
 
+    # 1. Load raw recording
     raw_rec = recordings[0]
-    # 1. Preprocessing
-    rec_processed = track.preprocess(raw_rec, cfg=PREPROCESSING_CFG)
 
-    # 2. Inspect Quality Control flag masks (P3 & P5)
-    n_labels = len(rec_processed.labels)
-    broken_mask = rec_processed.meta.get("broken_epoch_mask", np.zeros(n_labels, dtype=bool))
-    clipping_mask = rec_processed.meta.get("suspected_clipping_mask", np.zeros(n_labels, dtype=bool))
-    print(f"[QC P3] Broken / flat epochs flagged: {np.sum(broken_mask)} / {len(broken_mask)}")
-    print(f"[QC P5] Suspected clipping epochs flagged: {np.sum(clipping_mask)} / {len(clipping_mask)}")
+    # 2. Preprocess signals
+    rec_processed = track.preprocess(
+        raw_rec,
+        cfg=PREPROCESSING_CFG,
+    )
 
-    # 3. Extract features from preprocessed recording
-    feats = extractor.extract(rec_processed)
+    # 3. Extract features
+    # Existing features use preprocessed EEG.
+    # Spindle features use raw EEG.
+    feats = extractor.extract(
+        rec_processed,
+        raw_recording=raw_rec,
+    )
 
-    # 4. Validation
+    # 4. Validate extracted features
     check_features(rec_processed, feats)
 
-    print("\nFeature Summary:")
-    for name, arr in feats.items():
-        print(f"  - {name:20s} | Shape: {arr.shape} | Mean: {arr.mean():.4e} | Std: {arr.std():.4e}")
+    # 5. Quality control
+    n_epochs = len(rec_processed.labels)
 
-    # Inspect EMG power distribution post-preprocessing
-    f, p = welch(np.asarray(rec_processed.epochs["emg"]), fs=rec_processed.fs,
-                 nperseg=int(2 * rec_processed.fs), axis=-1)
-    total_power = p.sum(axis=-1)
-
-    low_share = np.divide(
-        p[:, f < 2].sum(axis=-1),
-        total_power,
-        out=np.zeros_like(total_power),
-        where=total_power > 0
+    broken_mask = np.asarray(
+        rec_processed.meta.get(
+            "broken_epoch_mask",
+            np.zeros(n_epochs, dtype=bool),
+        )
     )
-    print(f"\nEMG power below 2 Hz: median {np.median(low_share):.0%}")
 
+    clipping_mask = np.asarray(
+        rec_processed.meta.get(
+            "suspected_clipping_mask",
+            np.zeros(n_epochs, dtype=bool),
+        )
+    )
+
+    print(
+        f"Recording summary: {n_epochs} epochs | "
+        f"{len(feats)} features | "
+        f"broken={broken_mask.sum()} | "
+        f"clipping={clipping_mask.sum()}"
+    )
     df = pd.DataFrame(feats)
     df["stage"] = np.asarray(rec_processed.labels)
     df["flag_broken"] = broken_mask
@@ -330,8 +862,6 @@ def process_recording(track, extractor: AdvancedSleepFeatures, psg_path: Path, s
     df["subject"] = subject[:5]
     df["epoch"] = np.arange(len(df))
 
-    print(f"\nMean feature value per sleep stage ({subject}):")
-    print(df.groupby("stage")[list(feats.keys())].mean())
     return df
 
 
@@ -478,23 +1008,17 @@ if __name__ == "__main__":
         print(f"Total recordings: {metadata['n_recordings']}")
         print(f"Total subjects: {metadata['n_subjects']}")
         print(f"Columns: {combined_df.columns.tolist()}")
-    # ---------- Combined results across all recordings ----------
-    df_all = pd.concat(frames, ignore_index=True)
-    feat_cols = [c for c in df_all.columns
-             if c not in ("stage", "flag_broken", "flag_clipping",
-                          "subject", "recording", "epoch")]
+        print("\n" + "=" * 50)
+        print("FEATURE EXTRACTION COMPLETED")
+        print("=" * 50)
 
-    print(f"\n{'=' * 60}\nCOMBINED RESULTS ({df_all['subject'].nunique()} recordings, "
-          f"{len(df_all)} epochs)\n{'=' * 60}")
+        print(f"Recordings: {combined_df['recording'].nunique()}")
+        print(f"Subjects: {combined_df['subject'].nunique()}")
+        print(f"Epochs: {len(combined_df)}")
+        print(f"Features: {len(feature_columns)}")
 
-    print("\nMean feature value per sleep stage (all recordings pooled):")
-    print(df_all.groupby("stage")[feat_cols].mean())
+        print("\nSleep stage distribution:")
+        print(combined_df["stage"].value_counts().to_string())
 
-    print("\nStd per sleep stage (all recordings pooled):")
-    print(df_all.groupby("stage")[feat_cols].std())
-
-    # Does the stage pattern hold in every subject? One block per feature.
-    print("\nMean per stage, per subject (rows = stage, columns = subject):")
-    for col in feat_cols:
-        print(f"\n{col}")
-        print(df_all.pivot_table(index="stage", columns="subject", values=col, aggfunc="mean"))
+        print(f"\nCSV: {csv_path}")
+        print(f"Metadata: {json_path}")
