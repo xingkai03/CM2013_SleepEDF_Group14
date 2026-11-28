@@ -6,6 +6,7 @@ from typing import Dict, List
 
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
 import pywt
 from scipy.signal import welch
 import json
@@ -34,13 +35,39 @@ except ImportError:
 DATA_DIR = Path(r"G:\My Drive\CM2013\data_cache\sleep_edf\physionet-sleep-data")
 
 FEATURE_NAMES = (
-    "eeg_rel_delta", "eeg_rel_sigma", "eeg_sef_95", "eeg_zcr",
-    "eeg_dwt_d2_energy", "emg_wl", "emg_median_freq", "fpz_skew", "pz_skew", "eog_skew",
-    "fpz_kurt", "pz_kurt", "eog_kurt", "fpz_sigma_hilbert_env_mean", "fpz_sigma_hilbert_env_p95",
-    "pz_sigma_hilbert_env_mean", "pz_sigma_hilbert_env_p95", "fpz_spindle_hilbert_count", "fpz_spindle_hilbert_frac",
-    "pz_spindle_hilbert_count", "pz_spindle_hilbert_frac", "fpz_sw_frac75",
-    "fpz_sw_frac_rel","fpz_sw_log_ptp","pz_sw_frac75","pz_sw_frac_rel",
+    "eeg_rel_delta",
+    "eeg_rel_sigma",
+    "eeg_sef_95",
+    "eeg_zcr",
+    "eeg_dwt_d2_energy",
+    "emg_wl",
+    "emg_median_freq",
+    "fpz_skew",
+    "pz_skew",
+    "eog_skew",
+    "fpz_kurt",
+    "pz_kurt",
+    "eog_kurt",
+    "fpz_sigma_hilbert_env_mean",
+    "fpz_sigma_hilbert_env_p95",
+    "pz_sigma_hilbert_env_mean",
+    "pz_sigma_hilbert_env_p95",
+    "fpz_spindle_hilbert_count",
+    "fpz_spindle_hilbert_frac",
+    "pz_spindle_hilbert_count",
+    "pz_spindle_hilbert_frac",
+    "fpz_sw_frac75",
+    "fpz_sw_frac_rel",
+    "fpz_sw_log_ptp",
+    "pz_sw_frac75",
+    "pz_sw_frac_rel",
     "pz_sw_log_ptp",
+    "fpz_kc_count",
+    "fpz_kc_max_amp",
+    "fpz_kc_spindle",
+    "pz_kc_count",
+    "pz_kc_max_amp",
+    "pz_kc_spindle",
 )
 # Recordings to analyse. None = every *PSG.edf file in DATA_DIR.
 # To restrict the run, give a list of file prefixes, e.g. ["SC4001", "SC4002"].
@@ -138,48 +165,6 @@ def compute_sigma_envelope_features(
     )
 
     return env_mean, env_p95
-
-def compute_continuous_sigma_envelope(
-    eeg_epochs: np.ndarray,
-    fs: float,
-    sigma_band=(11.0, 16.0),
-) -> np.ndarray:
-    """
-    Compute sigma Hilbert envelope on consecutive EEG epochs.
-
-    IMPORTANT:
-    eeg_epochs must contain truly consecutive epochs
-    without missing intervals.
-    """
-
-    if eeg_epochs.ndim != 2:
-        raise ValueError("Expected a 2D array.")
-
-    n_epochs, n_samples = eeg_epochs.shape
-
-    if n_epochs == 0:
-        return np.empty_like(eeg_epochs, dtype=float)
-
-    continuous_eeg = eeg_epochs.reshape(-1)
-
-    sos = butter(
-        4,
-        sigma_band,
-        btype="bandpass",
-        fs=fs,
-        output="sos",
-    )
-
-    sigma_filtered = sosfiltfilt(
-        sos,
-        continuous_eeg,
-    )
-
-    envelope = np.abs(
-        hilbert(sigma_filtered)
-    )
-
-    return envelope.reshape(n_epochs, n_samples)
 
 def compute_segmented_sigma_envelope(
     eeg_epochs: np.ndarray,
@@ -377,7 +362,11 @@ def compute_spindle_features_from_envelope(
     envelope: np.ndarray,
     epoch_onsets: np.ndarray,
     fs: float,
-) -> tuple[np.ndarray, np.ndarray]:
+    return_events: bool = False,
+) -> (
+    tuple[np.ndarray, np.ndarray]
+    | tuple[np.ndarray, np.ndarray, list[tuple[int, int]]]
+):
 
     n_epochs, n_samples = envelope.shape
 
@@ -388,6 +377,8 @@ def compute_spindle_features_from_envelope(
 
     spindle_count = np.zeros(n_epochs, dtype=int)
     spindle_frac = np.zeros(n_epochs, dtype=float)
+
+    all_spindles = []
 
     for run_start, run_end in runs:
 
@@ -410,7 +401,21 @@ def compute_spindle_features_from_envelope(
         spindle_count[run_start:run_end] = run_count
         spindle_frac[run_start:run_end] = run_frac
 
+        # Convert local event indices into global indices.
+        if return_events:
+            offset = run_start * n_samples
+
+            for start, end in spindles:
+                all_spindles.append((
+                    start + offset,
+                    end + offset,
+                ))
+
+    if return_events:
+        return spindle_count, spindle_frac, all_spindles
+
     return spindle_count, spindle_frac
+
 
 def test_spindle_detector():
     fs = 100.0
@@ -1208,6 +1213,1294 @@ def test_slow_wave_log_ptp():
     )
 
     print("Slow-wave log_ptp test passed.")
+
+
+# K complexes
+def detect_k_complex_candidates(
+    filtered_eeg: np.ndarray,fs: float,min_neg_duration: float = 0.1,max_neg_duration: float = 0.5,min_total_duration: float = 0.5,
+    max_total_duration: float = 1.5,min_neg_amp: float = 30e-6,min_pos_amp: float = 20e-6,min_ptp: float = 75e-6,
+    min_peak_delay: float = 0.1,max_peak_delay: float = 0.5,) -> list[tuple[int, int, float]]:
+    """
+    Detect K-complex candidates in a continuous
+    EEG signal filtered between 0.5 and 4 Hz.
+
+    Returns
+    -------
+    events : list of (start, end, ptp)
+        Start and end sample indices (end exclusive).
+        Peak-to-peak amplitude in volts.
+    """
+
+    x = np.asarray(filtered_eeg, dtype=np.float64)
+
+    if x.ndim != 1:
+        raise ValueError("Expected a 1D EEG signal.")
+
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("Invalid sampling frequency.")
+
+    if not np.all(np.isfinite(x)):
+        raise ValueError("EEG contains non-finite values.")
+
+    if x.size < 3:
+        return []
+
+    # 1. Detect negative half-waves
+    negative_half_waves = detect_slow_wave_candidates(
+        x,
+        fs,
+        min_duration=min_neg_duration,
+        max_duration=max_neg_duration,
+    )
+
+    # 2. Identify positive-to-negative zero crossings
+    neg_crossings = np.where(
+        (x[:-1] >= 0) & (x[1:] < 0)
+    )[0] + 1
+
+    events = []
+
+    # 3. Analyse each negative half-wave
+    for start, neg_end, negative_peak in negative_half_waves:
+
+        if negative_peak > -min_neg_amp:
+            continue
+
+        # Find the end of the following positive half-wave
+        idx = np.searchsorted(
+            neg_crossings,
+            neg_end,
+        )
+
+        if idx >= len(neg_crossings):
+            continue
+
+        event_end = int(neg_crossings[idx])
+
+        if event_end <= neg_end:
+            continue
+
+        # Check total event duration
+        total_duration = (event_end - start) / fs
+
+        if not min_total_duration <= total_duration <= max_total_duration:
+            continue
+
+        # Extract negative and positive components
+        negative_segment = x[start:neg_end]
+        positive_segment = x[neg_end:event_end]
+
+        if negative_segment.size == 0 or positive_segment.size == 0:
+            continue
+
+        # Locate negative and positive peaks
+        negative_peak_idx = (
+            start + np.argmin(negative_segment)
+        )
+
+        positive_peak_idx = (
+            neg_end + np.argmax(positive_segment)
+        )
+
+        positive_peak = float(x[positive_peak_idx])
+
+        # Check positive peak amplitude
+        if positive_peak < min_pos_amp:
+            continue
+
+        # Compute peak-to-peak amplitude
+        ptp = positive_peak - negative_peak
+
+        if ptp < min_ptp:
+            continue
+
+        # Check trough-to-peak delay
+        peak_delay = (
+            positive_peak_idx - negative_peak_idx
+        ) / fs
+
+        if not min_peak_delay <= peak_delay <= max_peak_delay:
+            continue
+
+        # Store accepted K-complex
+        events.append(
+            (int(start), event_end, float(ptp))
+        )
+
+    return events
+
+def detect_segmented_k_complexes(
+    filtered_epochs: np.ndarray,
+    fs: float,
+    epoch_onsets: np.ndarray,
+) -> list[tuple[int, int, float]]:
+    """
+    Detect K-complex candidates within continuous EEG runs.
+
+    Returns
+    -------
+    list of (start, end, ptp)
+        Start and end are sample indices relative to
+        the flattened epoch array (end exclusive).
+        Peak-to-peak amplitude is expressed in volts.
+    """
+
+    filtered_epochs = np.asarray(
+        filtered_epochs, dtype=np.float64
+    )
+
+    if filtered_epochs.ndim != 2:
+        raise ValueError("Expected (n_epochs, n_samples).")
+
+    n_epochs, n_samples = filtered_epochs.shape
+
+    if len(epoch_onsets) != n_epochs:
+        raise ValueError("Mismatch between epochs and onsets.")
+
+    if n_epochs == 0:
+        return []
+
+    runs = find_continuous_epoch_runs(
+        epoch_onsets,
+        n_samples,
+    )
+
+    all_candidates = []
+
+    for run_start, run_end in runs:
+
+        segment = filtered_epochs[
+            run_start:run_end
+        ].reshape(-1)
+
+        candidates = detect_k_complex_candidates(
+            segment,
+            fs,
+        )
+
+        offset = run_start * n_samples
+
+        for start, end, ptp in candidates:
+
+            all_candidates.append(
+                (start + offset, end + offset, ptp)
+            )
+
+    return all_candidates
+
+def characterize_k_complex_candidates(
+    filtered_epochs: np.ndarray,
+    filtered_eog_epochs: np.ndarray,
+    fs: float,
+    epoch_onsets: np.ndarray,
+    candidates: list[tuple[int, int, float]],
+    context_duration: float = 2.0,
+    eog_context_duration: float = 0.5,
+) -> list[dict]:
+    """Characterize K-complex candidates using morphology,
+    EEG context and EOG activity.
+    """
+
+    # Convert input arrays
+    eeg = np.asarray(filtered_epochs, dtype=np.float64)
+    eog = np.asarray(filtered_eog_epochs, dtype=np.float64)
+
+    # Validate inputs
+    if eeg.ndim != 2:
+        raise ValueError("Expected 2D EEG epochs.")
+
+    if eeg.shape != eog.shape:
+        raise ValueError("EEG and EOG must have the same shape.")
+
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("Invalid sampling frequency.")
+
+    if not np.isfinite(context_duration) or context_duration <= 0:
+        raise ValueError("Invalid context duration.")
+
+    if (
+        not np.isfinite(eog_context_duration)
+        or eog_context_duration < 0
+    ):
+        raise ValueError("Invalid EOG context duration.")
+
+    n_epochs, n_samples = eeg.shape
+
+    if len(epoch_onsets) != n_epochs:
+        raise ValueError("Invalid number of epoch onsets.")
+
+    if n_epochs == 0 or n_samples == 0:
+        return []
+
+    # Flatten signals
+    eeg_flat = eeg.reshape(-1)
+    eog_flat = eog.reshape(-1)
+
+    # Identify continuous epoch runs
+    runs = find_continuous_epoch_runs(
+        epoch_onsets,
+        n_samples,
+    )
+
+    run_bounds = {}
+
+    for run_start, run_end in runs:
+        for epoch_idx in range(run_start, run_end):
+
+            run_bounds[epoch_idx] = (
+                run_start * n_samples,
+                run_end * n_samples,
+            )
+
+    # Convert context durations to samples
+    context_samples = int(
+        round(context_duration * fs)
+    )
+
+    eog_context_samples = int(
+        round(eog_context_duration * fs)
+    )
+
+    rows = []
+
+    # Characterize each candidate
+    for start, end, ptp in candidates:
+
+        epoch_idx = start // n_samples
+
+        if not 0 <= epoch_idx < n_epochs:
+            continue
+
+        run_start, run_end = run_bounds[epoch_idx]
+
+        # Ensure candidate does not cross a temporal gap
+        if not run_start <= start < end <= run_end:
+            continue
+
+        event = eeg_flat[start:end]
+
+        if event.size < 3:
+            continue
+
+        # -----------------------------------------
+        # 1. K-complex morphology
+        # -----------------------------------------
+
+        # Negative peak
+        neg_peak_idx = int(np.argmin(event))
+
+        # Find negative-to-positive zero crossings
+        pos_crossings = np.where(
+            (event[:-1] < 0)
+            & (event[1:] >= 0)
+        )[0] + 1
+
+        pos_crossings = pos_crossings[
+            pos_crossings > neg_peak_idx
+        ]
+
+        if pos_crossings.size == 0:
+            continue
+
+        neg_end = int(pos_crossings[0])
+
+        # Positive peak
+        pos_peak_idx = neg_end + int(
+            np.argmax(event[neg_end:])
+        )
+
+        # Duration metrics
+        negative_duration = neg_end / fs
+
+        positive_duration = (
+            len(event) - neg_end
+        ) / fs
+
+        total_duration = len(event) / fs
+
+        peak_delay = (
+            pos_peak_idx - neg_peak_idx
+        ) / fs
+
+        negative_ratio = (
+            negative_duration / total_duration
+        )
+
+        # Negative slope in microvolts per second
+        if neg_peak_idx > 0:
+
+            negative_slope = (
+                (event[0] - event[neg_peak_idx])
+                * 1e6
+                / (neg_peak_idx / fs)
+            )
+
+        else:
+            negative_slope = np.nan
+
+        # Candidate peak-to-peak amplitude
+        kc_ptp_uv = float(ptp * 1e6)
+
+        # -----------------------------------------
+        # 2. EEG context characterization
+        # -----------------------------------------
+
+        # Background before candidate
+        before = eeg_flat[
+            max(run_start, start - context_samples):start
+        ]
+
+        # Background after candidate
+        after = eeg_flat[
+            end:min(run_end, end + context_samples)
+        ]
+
+        # Combine background segments
+        background = np.concatenate(
+            [before, after]
+        )
+
+        # Robust background amplitude
+        if background.size >= max(1, context_samples):
+
+            background_ptp = (
+                np.percentile(background, 95)
+                - np.percentile(background, 5)
+            )
+
+            context_ratio = ptp / max(
+                background_ptp,
+                1e-6,
+            )
+
+        else:
+            context_ratio = np.nan
+
+        # -----------------------------------------
+        # 3. EOG activity during candidate
+        # -----------------------------------------
+
+        eog_event = eog_flat[start:end]
+
+        eog_ptp_uv = float(
+            np.ptp(eog_event) * 1e6
+        )
+
+        # NEW: EOG-to-EEG amplitude ratio
+        if kc_ptp_uv > 0:
+
+            eog_eeg_ratio = (
+                eog_ptp_uv / kc_ptp_uv
+            )
+
+        else:
+            eog_eeg_ratio = np.nan
+
+        # -----------------------------------------
+        # 4. EOG activity around candidate
+        # -----------------------------------------
+
+        # NEW: Extended EOG window
+        eog_window_start = max(
+            run_start,
+            start - eog_context_samples,
+        )
+
+        eog_window_end = min(
+            run_end,
+            end + eog_context_samples,
+        )
+
+        eog_context = eog_flat[
+            eog_window_start:eog_window_end
+        ]
+
+        # NEW: Contextual EOG peak-to-peak amplitude
+        eog_context_ptp_uv = float(
+            np.ptp(eog_context) * 1e6
+        )
+
+        # -----------------------------------------
+        # 5. EEG-EOG correlation
+        # -----------------------------------------
+
+        if (
+            np.std(event) > 1e-12
+            and np.std(eog_event) > 1e-12
+        ):
+
+            eeg_eog_corr = float(
+                np.corrcoef(event, eog_event)[0, 1]
+            )
+
+        else:
+            eeg_eog_corr = np.nan
+
+        # NEW: Absolute EEG-EOG correlation
+        abs_eeg_eog_corr = float(
+            np.abs(eeg_eog_corr)
+        )
+
+        # -----------------------------------------
+        # 6. Store candidate characteristics
+        # -----------------------------------------
+
+        rows.append({
+            "epoch_idx": int(epoch_idx),
+            "start": int(start),
+            "end": int(end),
+
+            # Morphology
+            "kc_ptp_uv": kc_ptp_uv,
+            "negative_duration": negative_duration,
+            "positive_duration": positive_duration,
+            "total_duration": total_duration,
+            "peak_delay": peak_delay,
+            "negative_ratio": negative_ratio,
+            "negative_slope": negative_slope,
+
+            # EEG context
+            "context_ratio": context_ratio,
+
+            # EOG activity
+            "eog_ptp_uv": eog_ptp_uv,
+            "eog_eeg_ratio": eog_eeg_ratio,
+            "eog_context_ptp_uv": eog_context_ptp_uv,
+
+            # EEG-EOG correlation
+            "eeg_eog_corr": eeg_eog_corr,
+            "abs_eeg_eog_corr": abs_eeg_eog_corr,
+        })
+
+    return rows
+
+def select_k_complex_candidates(
+    candidates: list[dict],
+    min_context_ratio: float = 1.3,
+    max_eog_eeg_ratio: float = 1.0,
+    max_eog_context_ptp_uv: float = 100.0,
+) -> list[dict]:
+    """Select K-complex candidates using EEG
+    context and EOG activity.
+    """
+
+    selected = []
+
+    for candidate in candidates:
+
+        context_ratio = candidate["context_ratio"]
+        eog_eeg_ratio = candidate["eog_eeg_ratio"]
+        eog_context_ptp_uv = candidate["eog_context_ptp_uv"]
+
+        # Reject candidates with invalid characteristics
+        if not np.all(np.isfinite([
+            context_ratio,
+            eog_eeg_ratio,
+            eog_context_ptp_uv,
+        ])):
+            continue
+
+        # Reject candidates with insufficient EEG contrast
+        if context_ratio < min_context_ratio:
+            continue
+
+        # Reject candidates with excessive relative EOG activity
+        if eog_eeg_ratio > max_eog_eeg_ratio:
+            continue
+
+        # Reject candidates with excessive contextual EOG activity
+        if eog_context_ptp_uv > max_eog_context_ptp_uv:
+            continue
+
+        selected.append(candidate)
+
+    return selected
+
+def aggregate_k_complex_features(
+    candidates: list[dict],
+    n_epochs: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Aggregate selected K-complex candidates into epoch-level features.
+
+    Returns
+    -------
+    kc_count : np.ndarray
+        Number of K-complexes starting in each epoch.
+
+    kc_max_amp : np.ndarray
+        Log-transformed maximum peak-to-peak amplitude
+        in microvolts for each epoch.
+    """
+
+    if n_epochs < 0:
+        raise ValueError("Invalid number of epochs.")
+
+    kc_count = np.zeros(n_epochs, dtype=np.int64)
+    kc_max_amp = np.zeros(n_epochs, dtype=np.float64)
+
+    for candidate in candidates:
+
+        epoch_idx = candidate["epoch_idx"]
+        ptp_uv = candidate["kc_ptp_uv"]
+
+        if not 0 <= epoch_idx < n_epochs:
+            raise ValueError("Invalid candidate epoch index.")
+
+        if not np.isfinite(ptp_uv) or ptp_uv <= 0:
+            raise ValueError("Invalid K-complex amplitude.")
+
+        # Count K-complexes starting in this epoch
+        kc_count[epoch_idx] += 1
+
+        # Keep the maximum peak-to-peak amplitude
+        kc_max_amp[epoch_idx] = max(
+            kc_max_amp[epoch_idx],
+            ptp_uv,
+        )
+
+    # Log-transform amplitudes expressed in microvolts
+    kc_max_amp = np.log1p(kc_max_amp)
+
+    return kc_count, kc_max_amp
+
+def compute_k_complex_spindle_features(
+    candidates: list[dict],
+    spindles: list[tuple[int, int]],
+    epoch_onsets: np.ndarray,
+    n_samples: int,
+    fs: float,
+    max_delay: float = 1.0,
+) -> np.ndarray:
+    """Count K-complexes followed by a spindle within
+    the specified delay, without crossing temporal gaps.
+    """
+
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("Invalid sampling frequency.")
+
+    if not np.isfinite(max_delay) or max_delay < 0:
+        raise ValueError("Invalid maximum delay.")
+
+    n_epochs = len(epoch_onsets)
+
+    kc_spindle = np.zeros(n_epochs, dtype=np.int64)
+
+    runs = find_continuous_epoch_runs(
+        epoch_onsets,
+        n_samples,
+    )
+
+    # Associate each epoch with its continuous segment.
+    run_bounds = {}
+
+    for run_start, run_end in runs:
+        for epoch_idx in range(run_start, run_end):
+            run_bounds[epoch_idx] = (
+                run_start * n_samples,
+                run_end * n_samples,
+            )
+
+    if not candidates or not spindles:
+        return kc_spindle
+
+    # Sort spindle onset indices.
+    spindle_starts = np.sort(
+        np.array(
+            [start for start, end in spindles],
+            dtype=np.int64,
+        )
+    )
+
+    max_delay_samples = int(np.floor(max_delay * fs))
+
+    for candidate in candidates:
+
+        epoch_idx = candidate["epoch_idx"]
+        kc_start = candidate["start"]
+        kc_end = candidate["end"]
+
+        if not 0 <= epoch_idx < n_epochs:
+            raise ValueError("Invalid candidate epoch index.")
+
+        run_start, run_end = run_bounds[epoch_idx]
+
+        if not run_start <= kc_start < kc_end <= run_end:
+            raise ValueError("Invalid K-complex boundaries.")
+
+        # Find the first spindle starting after the K-complex.
+        spindle_idx = np.searchsorted(
+            spindle_starts,
+            kc_end,
+            side="left",
+        )
+
+        if spindle_idx >= len(spindle_starts):
+            continue
+
+        spindle_start = spindle_starts[spindle_idx]
+
+        # Reject associations crossing a temporal gap.
+        if spindle_start >= run_end:
+            continue
+
+        delay_samples = spindle_start - kc_end
+
+        # Count each K-complex at most once.
+        if delay_samples <= max_delay_samples:
+            kc_spindle[epoch_idx] += 1
+
+    return kc_spindle
+
+def compute_k_complex_features(
+    eeg_epochs: np.ndarray,
+    filtered_eog_epochs: np.ndarray,
+    fs: float,
+    epoch_onsets: np.ndarray,
+    spindles: list[tuple[int, int]],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Extract epoch-level K-complex features for one EEG channel."""
+
+    n_epochs, n_samples = eeg_epochs.shape
+
+    # 1. Filter EEG in the slow-wave frequency band.
+    filtered_eeg = compute_segmented_slow_wave_signal(
+        eeg_epochs,
+        fs,
+        epoch_onsets,
+    )
+
+    # 2. Detect morphological K-complex candidates.
+    candidates = detect_segmented_k_complexes(
+        filtered_eeg,
+        fs,
+        epoch_onsets,
+    )
+
+    # 3. Characterize EEG context and EOG activity.
+    characterized = characterize_k_complex_candidates(
+        filtered_eeg,
+        filtered_eog_epochs,
+        fs,
+        epoch_onsets,
+        candidates,
+    )
+
+    # 4. Select candidates using the established thresholds.
+    selected = select_k_complex_candidates(
+        characterized,
+    )
+
+    # 5. Aggregate count and maximum amplitude.
+    kc_count, kc_max_amp = aggregate_k_complex_features(
+        selected,
+        n_epochs,
+    )
+
+    # 6. Count K-complexes followed by a spindle.
+    kc_spindle = compute_k_complex_spindle_features(
+        selected,
+        spindles,
+        epoch_onsets,
+        n_samples,
+        fs,
+    )
+
+    return kc_count, kc_max_amp, kc_spindle
+
+
+def make_synthetic_k_complex(
+    fs: float = 100.0,
+    neg_duration: float = 0.25,
+    pos_duration: float = 0.35,
+    neg_amp: float = 60e-6,
+    pos_amp: float = 50e-6,
+):
+    """Generate an idealized K-complex for unit testing."""
+
+    n_neg = int(round(neg_duration * fs))
+    n_pos = int(round(pos_duration * fs))
+
+    negative_wave = -neg_amp * np.sin(
+        np.pi * np.arange(1, n_neg + 1) / (n_neg + 1)
+    )
+
+    positive_wave = pos_amp * np.sin(
+        np.pi * np.arange(1, n_pos + 1) / (n_pos + 1)
+    )
+
+    x = np.concatenate([
+        np.zeros(int(fs)),
+        negative_wave,
+        positive_wave,
+        np.array([-1e-6]),
+        np.zeros(int(fs)),
+    ])
+
+    return x
+
+def test_aggregate_k_complex_features():
+    """Test epoch-level K-complex feature aggregation."""
+
+    n_epochs = 4
+
+    candidates = [
+        {
+            "epoch_idx": 0,
+            "kc_ptp_uv": 80.0,
+        },
+        {
+            "epoch_idx": 0,
+            "kc_ptp_uv": 120.0,
+        },
+        {
+            "epoch_idx": 1,
+            "kc_ptp_uv": 95.0,
+        },
+        {
+            "epoch_idx": 3,
+            "kc_ptp_uv": 150.0,
+        },
+        {
+            "epoch_idx": 3,
+            "kc_ptp_uv": 90.0,
+        },
+    ]
+
+    kc_count, kc_max_amp = aggregate_k_complex_features(
+        candidates,
+        n_epochs,
+    )
+
+    expected_count = np.array([2, 1, 0, 2])
+
+    expected_amp = np.log1p(
+        np.array([120.0, 95.0, 0.0, 150.0])
+    )
+
+    assert kc_count.shape == (n_epochs,)
+    assert kc_max_amp.shape == (n_epochs,)
+
+    assert np.array_equal(kc_count, expected_count)
+    assert np.allclose(kc_max_amp, expected_amp)
+
+    # Test recording without K-complexes
+    empty_count, empty_amp = aggregate_k_complex_features(
+        [],
+        n_epochs,
+    )
+
+    assert np.all(empty_count == 0)
+    assert np.all(empty_amp == 0)
+
+    print("KC count:", kc_count)
+    print("KC max amplitude (log):", kc_max_amp)
+    print("Empty candidate list: OK")
+
+    print("test_aggregate_k_complex_features passed.")
+
+
+def test_k_complex_detector():
+
+    fs = 100.0
+
+    x = make_synthetic_k_complex(fs=fs)
+
+    events = detect_k_complex_candidates(x, fs)
+
+    print("Detected K-complexes:", events)
+
+    assert len(events) == 1, (
+        "Expected exactly one K-complex."
+    )
+
+    start, end, ptp = events[0]
+
+    duration = (end - start) / fs
+
+    assert start == 100
+
+    assert np.isclose(
+        duration, 0.60, atol=1 / fs
+    )
+
+    assert np.isclose(
+        ptp, 110e-6, atol=1e-6
+    )
+
+    print("Start:", start)
+    print("End:", end)
+    print("Duration:", duration, "s")
+    print("PTP amplitude:", ptp * 1e6, "µV")
+
+    print("test_k_complex_detector passed.")
+
+def test_k_complex_rejection():
+    """Check that invalid K-complex candidates are rejected."""
+
+    fs = 100.0
+
+    cases = [
+        (
+            "Negative amplitude too low",
+            {"neg_amp": 20e-6, "pos_amp": 60e-6},
+        ),
+        (
+            "Positive amplitude too low",
+            {"neg_amp": 80e-6, "pos_amp": 10e-6},
+        ),
+        (
+            "PTP amplitude too low",
+            {"neg_amp": 35e-6, "pos_amp": 30e-6},
+        ),
+        (
+            "Negative duration too short",
+            {"neg_duration": 0.05, "pos_duration": 0.55},
+        ),
+        (
+            "Negative duration too long",
+            {"neg_duration": 0.60, "pos_duration": 0.30},
+        ),
+        (
+            "Total duration too short",
+            {"neg_duration": 0.20, "pos_duration": 0.20},
+        ),
+        (
+            "Peak delay too long",
+            {"neg_duration": 0.40, "pos_duration": 0.80},
+        ),
+    ]
+
+    for name, params in cases:
+
+        x = make_synthetic_k_complex(fs=fs, **params)
+
+        events = detect_k_complex_candidates(x, fs)
+
+        assert len(events) == 0, (
+            f"{name}: expected no K-complex, got {events}"
+        )
+
+        print(f"{name}: passed.")
+
+    print("test_k_complex_rejection passed.")
+
+def test_k_complex_empty_signal():
+    """Check that a flat EEG produces no K-complexes."""
+
+    fs = 100.0
+
+    x = np.zeros(3000)
+
+    events = detect_k_complex_candidates(x, fs)
+
+    assert len(events) == 0
+
+    print("test_k_complex_empty_signal passed.")
+
+def test_segmented_k_complex_detector():
+    """Check detection across continuous epochs and gaps."""
+
+    fs = 100.0
+    n_samples = 3000
+
+    # Create two epochs
+    x = np.zeros(2 * n_samples)
+
+    # Generate a synthetic K-complex
+    synthetic = make_synthetic_k_complex(fs=fs)
+
+    # Extract the event and its closing negative sample
+    event = synthetic[100:161]
+
+    # Insert the event across the epoch boundary
+    start = 2975
+    x[start:start + len(event)] = event
+
+    filtered_epochs = x.reshape(2, n_samples)
+
+    # Case 1: continuous epochs
+    continuous_onsets = np.array([0, 3000])
+
+    events = detect_segmented_k_complexes(
+        filtered_epochs,
+        fs,
+        continuous_onsets,
+    )
+
+    print("Continuous epochs:", events)
+
+    assert len(events) == 1
+    assert events[0][0] == 2975
+    assert events[0][1] == 3035
+
+    assert np.isclose(
+        events[0][2], 110e-6, atol=1e-6
+    )
+
+    # Case 2: epochs separated by a gap
+    discontinuous_onsets = np.array([0, 6000])
+
+    events = detect_segmented_k_complexes(
+        filtered_epochs,
+        fs,
+        discontinuous_onsets,
+    )
+
+    print("Discontinuous epochs:", events)
+
+    assert len(events) == 0
+
+    print("test_segmented_k_complex_detector passed.")
+
+def test_k_complex_spindle_features():
+
+    fs = 100.0
+    n_samples = 3000
+
+    # Epochs 0 and 1 are continuous.
+    # A temporal gap exists before epoch 2.
+    epoch_onsets = np.array([0, 3000, 9000])
+
+    candidates = [
+        # Spindle 0.5 s after KC
+        {"epoch_idx": 0, "start": 100, "end": 160},
+
+        # Spindle exactly 1 s after KC
+        {"epoch_idx": 0, "start": 500, "end": 560},
+
+        # Spindle more than 1 s after KC
+        {"epoch_idx": 0, "start": 1000, "end": 1060},
+
+        # Association across continuous epochs
+        {"epoch_idx": 0, "start": 2900, "end": 2960},
+
+        # Association across a temporal gap
+        {"epoch_idx": 1, "start": 5900, "end": 5960},
+
+        # KC without a following spindle
+        {"epoch_idx": 2, "start": 7000, "end": 7060},
+    ]
+
+    spindles = [
+        (210, 270),
+        (280, 340),
+        (660, 720),
+        (1161, 1221),
+        (3020, 3080),
+        (6020, 6080),
+    ]
+
+    kc_spindle = compute_k_complex_spindle_features(
+        candidates,
+        spindles,
+        epoch_onsets,
+        n_samples,
+        fs,
+    )
+
+    expected = np.array([3, 0, 0])
+
+    assert np.array_equal(kc_spindle, expected)
+
+    # No spindles
+    empty_result = compute_k_complex_spindle_features(
+        candidates,
+        [],
+        epoch_onsets,
+        n_samples,
+        fs,
+    )
+
+    assert np.all(empty_result == 0)
+
+    # No K-complexes
+    empty_result = compute_k_complex_spindle_features(
+        [],
+        spindles,
+        epoch_onsets,
+        n_samples,
+        fs,
+    )
+
+    assert np.all(empty_result == 0)
+
+    print("KC-spindle count:", kc_spindle)
+    print("Empty event lists: OK")
+    print("test_k_complex_spindle_features passed.")
+
+
+def test_segmented_k_complex_offset():
+    """Check event indices after a discontinuity."""
+
+    fs = 100.0
+    n_samples = 3000
+
+    filtered_epochs = np.zeros((2, n_samples))
+
+    synthetic = make_synthetic_k_complex(fs=fs)
+
+    # Insert the synthetic signal in the second epoch
+    filtered_epochs[1, :len(synthetic)] = synthetic
+
+    epoch_onsets = np.array([0, 6000])
+
+    events = detect_segmented_k_complexes(
+        filtered_epochs,
+        fs,
+        epoch_onsets,
+    )
+
+    print("Events after gap:", events)
+
+    assert len(events) == 1
+    assert events[0][0] == 3100
+    assert events[0][1] == 3160
+
+    assert np.isclose(
+        events[0][2], 110e-6, atol=1e-6
+    )
+
+    print("test_segmented_k_complex_offset passed.")
+
+def test_k_complex_characterization():
+    """Check morphological and EOG measurements."""
+
+    fs = 100.0
+    n_samples = 3000
+
+    eeg = np.zeros((1, n_samples))
+    eog = np.zeros((1, n_samples))
+
+    synthetic = make_synthetic_k_complex(fs=fs)
+
+    eeg[0, :len(synthetic)] = synthetic
+
+    # Simulate an EOG signal proportional to EEG
+    eog[0] = 0.5 * eeg[0]
+
+    epoch_onsets = np.array([0])
+
+    candidates = detect_segmented_k_complexes(
+        eeg,
+        fs,
+        epoch_onsets,
+    )
+
+    rows = characterize_k_complex_candidates(
+        eeg,
+        eog,
+        fs,
+        epoch_onsets,
+        candidates,
+    )
+
+    assert len(rows) == 1
+
+    result = rows[0]
+
+    for key, value in result.items():
+        print(f"{key}: {value}")
+
+    assert result["epoch_idx"] == 0
+
+    assert np.isclose(
+        result["kc_ptp_uv"], 110, atol=1
+    )
+
+    assert np.isclose(
+        result["negative_duration"], 0.25
+    )
+
+    assert np.isclose(
+        result["positive_duration"], 0.35
+    )
+
+    assert np.isclose(
+        result["total_duration"], 0.60
+    )
+
+    assert np.isclose(
+        result["peak_delay"], 0.30, atol=1 / fs
+    )
+
+    assert np.isclose(
+        result["negative_ratio"], 0.25 / 0.60
+    )
+
+    assert np.isclose(
+        result["eog_ptp_uv"], 55, atol=1
+    )
+
+    assert np.isclose(
+        result["eeg_eog_corr"], 1.0
+    )
+
+    assert result["negative_slope"] > 0
+
+    assert result["context_ratio"] > 10
+
+    print("test_k_complex_characterization passed.")
+
+def test_k_complex_negative_eog_correlation():
+    """Test characterization with negatively correlated EOG."""
+
+    fs = 100.0
+    n_samples = 3000
+
+    eeg = np.zeros((1, n_samples))
+
+    synthetic = make_synthetic_k_complex(fs=fs)
+
+    eeg[0, :len(synthetic)] = synthetic
+
+    eog = -0.5 * eeg
+
+    epoch_onsets = np.array([0])
+
+    candidates = detect_segmented_k_complexes(
+        eeg,
+        fs,
+        epoch_onsets,
+    )
+
+    rows = characterize_k_complex_candidates(
+        eeg,
+        eog,
+        fs,
+        epoch_onsets,
+        candidates,
+    )
+
+    assert len(rows) == 1
+
+    row = rows[0]
+
+    assert np.isclose(row["eeg_eog_corr"], -1.0)
+    assert np.isclose(row["abs_eeg_eog_corr"], 1.0)
+    assert np.isclose(row["eog_eeg_ratio"], 0.5)
+
+    print("Signed correlation:", row["eeg_eog_corr"])
+    print("Absolute correlation:", row["abs_eeg_eog_corr"])
+    print("EOG/EEG ratio:", row["eog_eeg_ratio"])
+
+    print("test_k_complex_negative_eog_correlation passed.")
+
+def test_k_complex_eog_context():
+    """Test detection of EOG activity outside candidate boundaries."""
+
+    fs = 100.0
+    n_samples = 3000
+
+    eeg = np.zeros((1, n_samples))
+
+    synthetic = make_synthetic_k_complex(fs=fs)
+
+    eeg[0, :len(synthetic)] = synthetic
+
+    eog = 0.5 * eeg
+
+    epoch_onsets = np.array([0])
+
+    candidates = detect_segmented_k_complexes(
+        eeg,
+        fs,
+        epoch_onsets,
+    )
+
+    assert len(candidates) == 1
+
+    start, end, ptp = candidates[0]
+
+    # Add EOG activity 0.2 seconds before candidate onset
+    artifact_idx = start - int(round(0.2 * fs))
+
+    eog[0, artifact_idx] = 200e-6
+
+    rows = characterize_k_complex_candidates(
+        eeg,
+        eog,
+        fs,
+        epoch_onsets,
+        candidates,
+        eog_context_duration=0.5,
+    )
+
+    assert len(rows) == 1
+
+    row = rows[0]
+
+    assert np.isclose(row["eog_ptp_uv"], 55.0)
+
+    assert np.isclose(row["eog_context_ptp_uv"], 230.0)
+
+    assert np.isclose(row["eog_eeg_ratio"], 0.5)
+
+    assert (
+        row["eog_context_ptp_uv"]
+        >= row["eog_ptp_uv"]
+    )
+
+    print("Event EOG PTP:", row["eog_ptp_uv"])
+    print("Context EOG PTP:", row["eog_context_ptp_uv"])
+    print("EOG/EEG ratio:", row["eog_eeg_ratio"])
+
+    print("test_k_complex_eog_context passed.")
+
+def test_k_complex_eog_context_gap():
+    """Ensure EOG context does not cross temporal gaps."""
+
+    fs = 100.0
+    n_samples = 3000
+
+    eeg = np.zeros((2, n_samples))
+
+    synthetic = make_synthetic_k_complex(fs=fs)
+
+    # Place candidate close to the beginning of epoch 2
+    eeg[1, :len(synthetic) - 100] = synthetic[100:]
+
+    # Shift by 10 samples to preserve the onset crossing
+    eeg[1] = np.roll(eeg[1], 10)
+
+    eog = 0.5 * eeg
+
+    # Large EOG artifact at the end of epoch 1
+    eog[0, -10] = 500e-6
+
+    # Epochs separated by a temporal gap
+    epoch_onsets = np.array([0, 6000])
+
+    candidates = detect_segmented_k_complexes(
+        eeg,
+        fs,
+        epoch_onsets,
+    )
+
+    assert len(candidates) == 1
+
+    rows = characterize_k_complex_candidates(
+        eeg,
+        eog,
+        fs,
+        epoch_onsets,
+        candidates,
+        eog_context_duration=0.5,
+    )
+
+    assert len(rows) == 1
+
+    row = rows[0]
+
+    assert row["epoch_idx"] == 1
+
+    assert np.isclose(row["eog_context_ptp_uv"], 55.0)
+
+    print("Candidate epoch:", row["epoch_idx"])
+    print("Context EOG PTP:", row["eog_context_ptp_uv"])
+
+    print("test_k_complex_eog_context_gap passed.")
+
+
 # ---------------------------------------------------------
 # Feature extractor
 # ---------------------------------------------------------
@@ -1406,10 +2699,11 @@ class AdvancedSleepFeatures:
 
             feats[f"{prefix}_sigma_hilbert_env_mean"] = env_mean
             feats[f"{prefix}_sigma_hilbert_env_p95"] = env_p95
-        # ---- 9. Continuous Hilbert spindle features ----
+
+        # ---- 9. Continuous spindle and K-complex features ----
         if raw_recording is None:
             raise ValueError(
-                "raw_recording is required for continuous spindle features."
+                "raw_recording is required for continuous event features."
             )
 
         epoch_onsets = np.asarray(
@@ -1417,20 +2711,38 @@ class AdvancedSleepFeatures:
         )
 
         raw_fs = float(raw_recording.fs)
+
         processed_onsets = np.asarray(
             recording.meta["epoch_onsets"]
         )
 
         assert np.array_equal(
             epoch_onsets,
-            processed_onsets
+            processed_onsets,
         ), "Raw and processed epochs are not aligned."
 
         assert np.isclose(
             raw_fs,
-            eeg_fs
+            eeg_fs,
         ), "Raw and processed sampling rates differ."
-        
+
+        # Filter EOG once for both EEG channels.
+        raw_eog = np.asarray(
+            raw_recording.epochs["eog"],
+            dtype=np.float64,
+        )
+
+        if raw_eog.shape != (n_epochs, n_eeg):
+            raise ValueError(
+                "Raw EEG and EOG shapes differ."
+            )
+
+        filtered_eog = compute_segmented_slow_wave_signal(
+            raw_eog,
+            raw_fs,
+            epoch_onsets,
+        )
+
         for prefix, channel in {
             "fpz": "eeg",
             "pz": "eeg_pz",
@@ -1446,6 +2758,7 @@ class AdvancedSleepFeatures:
                     f"{channel}: raw and processed EEG shapes differ."
                 )
 
+            # ---- Spindle features ----
             envelope = compute_segmented_sigma_envelope(
                 raw_eeg,
                 raw_fs,
@@ -1453,24 +2766,40 @@ class AdvancedSleepFeatures:
                 sigma_band=self.sigma_band,
             )
 
-            spindle_count, spindle_frac = (
+            spindle_count, spindle_frac, spindles = (
                 compute_spindle_features_from_envelope(
                     envelope,
                     epoch_onsets,
                     raw_fs,
+                    return_events=True,
                 )
             )
 
             feats[f"{prefix}_spindle_hilbert_count"] = spindle_count
             feats[f"{prefix}_spindle_hilbert_frac"] = spindle_frac
 
-            # ---- 10. Slow-wave features ----
-            slow_wave_features = compute_slow_wave_features(
-                raw_recording
+            # ---- K-complex features ----
+            kc_count, kc_max_amp, kc_spindle = (
+                compute_k_complex_features(
+                    raw_eeg,
+                    filtered_eog,
+                    raw_fs,
+                    epoch_onsets,
+                    spindles,
+                )
             )
 
-            feats.update(slow_wave_features)
-        
+            feats[f"{prefix}_kc_count"] = kc_count
+            feats[f"{prefix}_kc_max_amp"] = kc_max_amp
+            feats[f"{prefix}_kc_spindle"] = kc_spindle
+
+        # ---- 10. Slow-wave features ----
+        slow_wave_features = compute_slow_wave_features(
+            raw_recording
+        )
+
+        feats.update(slow_wave_features)
+
         expected = set(FEATURE_NAMES)
 
         if skip_emg_spectrum:
@@ -1480,6 +2809,7 @@ class AdvancedSleepFeatures:
             f"Missing: {expected - set(feats)}; "
             f"Unexpected: {set(feats) - expected}"
         )
+
         return feats
 
     @staticmethod
@@ -1492,37 +2822,135 @@ class AdvancedSleepFeatures:
 # ---------------------------------------------------------
 # Verification helper
 # ---------------------------------------------------------
-def check_features(rec: Recording, feats: Dict[str, np.ndarray], epoch_idx: int = 100):
-    """Sanity checks: shapes, finite values, and a manual recomputation."""
-    eeg = np.asarray(rec.epochs["eeg"], dtype=np.float64)
+def check_features(
+    rec: Recording,
+    feats: Dict[str, np.ndarray],
+    epoch_idx: int = 100,
+):
+    """Sanity checks for extracted features."""
+
+    eeg = np.asarray(
+        rec.epochs["eeg"],
+        dtype=np.float64,
+    )
+
     n_epochs, n_samples = eeg.shape
     fs = n_samples / 30.0
 
-    assert all(v.shape == (n_epochs,) for v in feats.values()), "Wrong feature shape"
-    assert all(np.isfinite(v).all() for v in feats.values()), "NaN/Inf in features"
+    # ---- General checks ----
+    assert all(
+        v.shape == (n_epochs,)
+        for v in feats.values()
+    ), "Wrong feature shape"
 
-    # Manual recomputation of eeg_rel_delta for one epoch
-    f, p = welch(eeg[epoch_idx], fs=fs, window="hann", nperseg=int(2 * fs))
-    m = (f >= 0.5) & (f <= 30.0)
-    manual = p[m][(f[m] >= 0.5) & (f[m] < 4.0)].sum() / p[m].sum()
-    assert np.isclose(manual, feats["eeg_rel_delta"][epoch_idx], rtol=1e-3, atol=1e-4), (
-        f"Mismatch: manual={manual:.6f}, extracted={feats['eeg_rel_delta'][epoch_idx]:.6f}"
+    assert all(
+        np.isfinite(v).all()
+        for v in feats.values()
+    ), "NaN/Inf in features"
+
+    # ---- Manual delta power recomputation ----
+    f, p = welch(
+        eeg[epoch_idx],
+        fs=fs,
+        window="hann",
+        nperseg=int(2 * fs),
     )
+
+    m = (f >= 0.5) & (f <= 30.0)
+
+    manual = (
+        p[m][(f[m] >= 0.5) & (f[m] < 4.0)].sum()
+        / p[m].sum()
+    )
+
+    assert np.isclose(
+        manual,
+        feats["eeg_rel_delta"][epoch_idx],
+        rtol=1e-3,
+        atol=1e-4,
+    ), (
+        f"Mismatch: manual={manual:.6f}, "
+        f"extracted={feats['eeg_rel_delta'][epoch_idx]:.6f}"
+    )
+
     for prefix in ("fpz", "pz"):
-        counts = feats[f"{prefix}_spindle_hilbert_count"]
-        fractions = feats[f"{prefix}_spindle_hilbert_frac"]
 
-        assert np.all(counts >= 0)
-        assert np.all(counts == np.floor(counts))
+        # ---- Spindle checks ----
+        spindle_count = feats[
+            f"{prefix}_spindle_hilbert_count"
+        ]
 
-        assert np.all((fractions >= 0) & (fractions <= 1))
+        spindle_frac = feats[
+            f"{prefix}_spindle_hilbert_frac"
+        ]
+
+        assert np.all(spindle_count >= 0)
+
+        assert np.all(
+            spindle_count == np.floor(spindle_count)
+        )
+
+        assert np.all(
+            (spindle_frac >= 0) & (spindle_frac <= 1)
+        )
+
+        # ---- Slow-wave checks ----
+        for suffix in ("frac75", "frac_rel"):
+
+            coverage = feats[f"{prefix}_sw_{suffix}"]
+
+            assert np.all(
+                (coverage >= 0) & (coverage <= 1)
+            )
+
+        assert np.all(
+            feats[f"{prefix}_sw_log_ptp"] >= 0
+        )
+
+        # ---- K-complex checks ----
+        kc_count = feats[f"{prefix}_kc_count"]
+        kc_max_amp = feats[f"{prefix}_kc_max_amp"]
+        kc_spindle = feats[f"{prefix}_kc_spindle"]
+
+        assert np.all(kc_count >= 0)
+
+        assert np.all(
+            kc_count == np.floor(kc_count)
+        )
+
+        assert np.all(kc_max_amp >= 0)
+
+        assert np.all(kc_spindle >= 0)
+
+        assert np.all(
+            kc_spindle == np.floor(kc_spindle)
+        )
+
+        # Associated K-complexes cannot exceed total K-complexes.
+        assert np.all(kc_spindle <= kc_count)
+
+        # Epochs without K-complexes must have zero amplitude.
+        assert np.all(kc_max_amp[kc_count == 0] == 0)
+
+        # Epochs with K-complexes must have positive amplitude.
+        assert np.all(kc_max_amp[kc_count > 0] > 0)
 
         print(
-            f"{prefix}: {counts.sum()} spindle events, "
-            f"{np.sum(counts > 0)} epochs with spindle onsets"
+            f"{prefix}: {spindle_count.sum()} spindle events, "
+            f"{np.sum(spindle_count > 0)} epochs with spindle onsets"
         )
-    print(f"Checks passed (n_epochs={n_epochs}, eeg_fs={fs:.1f} Hz, "
-          f"manual rel_delta={manual:.4f}).")
+
+        print(
+            f"{prefix}: {kc_count.sum()} K-complexes, "
+            f"{np.sum(kc_count > 0)} epochs with K-complexes, "
+            f"{kc_spindle.sum()} KC-spindle associations"
+        )
+
+    print(
+        f"Checks passed (n_epochs={n_epochs}, "
+        f"eeg_fs={fs:.1f} Hz, "
+        f"manual rel_delta={manual:.4f})."
+    )
 
 # ---------------------------------------------------------
 # Per-recording pipeline
