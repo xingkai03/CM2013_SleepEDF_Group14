@@ -1,0 +1,13 @@
+analysis,n_observations,n_high_correlations,n_undefined_pairs,threshold
+epoch_global,360621,13,0,0.85
+subject_stage_global,336,20,0,0.85
+epoch_W,248341,15,0,0.85
+subject_W,68,16,0,0.85
+epoch_N1,17877,11,0,0.85
+subject_N1,68,11,0,0.85
+epoch_N2,60494,12,0,0.85
+subject_N2,68,18,0,0.85
+epoch_N3,11610,14,0,0.85
+subject_N3,64,19,0,0.85
+epoch_REM,22299,10,0,0.85
+subject_REM,68,10,0,0.85

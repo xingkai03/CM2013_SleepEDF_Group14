@@ -1,0 +1,11 @@
+analysis,n_observations,feature_a,feature_b,family_a,family_b,spearman_rho,absolute_rho,same_family
+subject_REM,68,pz_kc_count,pz_kc_max_amp,k_complexes,k_complexes,0.9984614507949171,0.9984614507949171,True
+subject_REM,68,fpz_kc_count,fpz_kc_max_amp,k_complexes,k_complexes,0.9962184151721767,0.9962184151721767,True
+subject_REM,68,pz_spindle_hilbert_count,pz_spindle_hilbert_frac,sleep_spindles,sleep_spindles,0.9902736027877233,0.9902736027877233,True
+subject_REM,68,fpz_sigma_hilbert_env_mean,fpz_sigma_hilbert_env_p95,sigma_envelope,sigma_envelope,0.9877085162423178,0.9877085162423178,True
+subject_REM,68,pz_sigma_hilbert_env_mean,pz_sigma_hilbert_env_p95,sigma_envelope,sigma_envelope,0.9853418330343169,0.9853418330343169,True
+subject_REM,68,fpz_spindle_hilbert_count,fpz_spindle_hilbert_frac,sleep_spindles,sleep_spindles,0.9848444359610613,0.9848444359610613,True
+subject_REM,68,eeg_sef_95,eeg_zcr,existing,existing,0.9669046073977936,0.9669046073977936,True
+subject_REM,68,eeg_sef_95,eeg_dwt_d2_energy,existing,existing,0.9454517692865595,0.9454517692865595,True
+subject_REM,68,eeg_zcr,eeg_dwt_d2_energy,existing,existing,0.9110585181509333,0.9110585181509333,True
+subject_REM,68,eeg_rel_sigma,eeg_dwt_d2_energy,existing,existing,0.8951788372714433,0.8951788372714433,True

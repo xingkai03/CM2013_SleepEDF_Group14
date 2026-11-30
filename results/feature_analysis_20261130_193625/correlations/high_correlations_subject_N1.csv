@@ -1,0 +1,12 @@
+analysis,n_observations,feature_a,feature_b,family_a,family_b,spearman_rho,absolute_rho,same_family
+subject_N1,68,fpz_kc_count,fpz_kc_max_amp,k_complexes,k_complexes,0.9957620647525962,0.9957620647525962,True
+subject_N1,68,pz_kc_count,pz_kc_max_amp,k_complexes,k_complexes,0.9953234931835737,0.9953234931835737,True
+subject_N1,68,pz_spindle_hilbert_count,pz_spindle_hilbert_frac,sleep_spindles,sleep_spindles,0.9880392831212503,0.9880392831212503,True
+subject_N1,68,fpz_spindle_hilbert_count,fpz_spindle_hilbert_frac,sleep_spindles,sleep_spindles,0.986983242355995,0.986983242355995,True
+subject_N1,68,pz_sigma_hilbert_env_mean,pz_sigma_hilbert_env_p95,sigma_envelope,sigma_envelope,0.9837004237126389,0.9837004237126389,True
+subject_N1,68,fpz_sigma_hilbert_env_mean,fpz_sigma_hilbert_env_p95,sigma_envelope,sigma_envelope,0.976104134061152,0.976104134061152,True
+subject_N1,68,eeg_sef_95,eeg_zcr,existing,existing,0.9433141199373974,0.9433141199373974,True
+subject_N1,68,eeg_rel_sigma,eeg_dwt_d2_energy,existing,existing,0.8952933542008626,0.8952933542008626,True
+subject_N1,68,eeg_zcr,eeg_dwt_d2_energy,existing,existing,0.8910180555025384,0.8910180555025384,True
+subject_N1,68,fpz_sw_frac75,fpz_sw_log_ptp,slow_waves,slow_waves,0.8863228613963431,0.8863228613963431,True
+subject_N1,68,eeg_sef_95,eeg_dwt_d2_energy,existing,existing,0.8739168607092415,0.8739168607092415,True

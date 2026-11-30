@@ -1,0 +1,13 @@
+analysis,n_observations,feature_a,feature_b,family_a,family_b,spearman_rho,absolute_rho,same_family
+epoch_N2,60494,pz_kc_count,pz_kc_max_amp,k_complexes,k_complexes,0.9999573699069825,0.9999573699069825,True
+epoch_N2,60494,fpz_kc_count,fpz_kc_max_amp,k_complexes,k_complexes,0.9933460757379159,0.9933460757379159,True
+epoch_N2,60494,pz_spindle_hilbert_count,pz_spindle_hilbert_frac,sleep_spindles,sleep_spindles,0.9908037832223755,0.9908037832223755,True
+epoch_N2,60494,fpz_spindle_hilbert_count,fpz_spindle_hilbert_frac,sleep_spindles,sleep_spindles,0.9896269389615593,0.9896269389615593,True
+epoch_N2,60494,fpz_sigma_hilbert_env_mean,fpz_sigma_hilbert_env_p95,sigma_envelope,sigma_envelope,0.9637935049375831,0.9637935049375831,True
+epoch_N2,60494,eeg_sef_95,eeg_dwt_d2_energy,existing,existing,0.9565344641936979,0.9565344641936979,True
+epoch_N2,60494,pz_sigma_hilbert_env_mean,pz_sigma_hilbert_env_p95,sigma_envelope,sigma_envelope,0.9480830094830222,0.9480830094830222,True
+epoch_N2,60494,eeg_rel_sigma,eeg_dwt_d2_energy,existing,existing,0.9175732267911201,0.9175732267911201,True
+epoch_N2,60494,eeg_sef_95,eeg_zcr,existing,existing,0.8858352361998171,0.8858352361998171,True
+epoch_N2,60494,eeg_zcr,eeg_dwt_d2_energy,existing,existing,0.8822413430414783,0.8822413430414783,True
+epoch_N2,60494,eeg_rel_delta,eeg_dwt_d2_energy,existing,existing,-0.8784315314251335,0.8784315314251335,True
+epoch_N2,60494,eeg_rel_sigma,eeg_sef_95,existing,existing,0.850440348821358,0.850440348821358,True
