@@ -71,6 +71,13 @@ spread is half a result.
 | 2s (EOG/EMG quality audit) | 2026-11-06 | Audited original EOG and EMG channels for EDF-boundary samples, examined sampling rates and inspected epochs with extreme signal variability | N/A — diagnostic QC; EOG: 1 EDF-boundary sample across 133 recordings; EMG: 0 | No new classification evaluation | No additional automatic correction justified; original EOG/EMG preserved | pending |
 | 2t (multichannel inspection) | 2026-11-06 | Visually compared aligned EEG, EOG and EMG signals in suspicious epochs from SC4372F0 to investigate possible shared disturbances | N/A — visual diagnostic only; no classifier evaluation | No new classification evaluation | Large-amplitude fluctuations were not sufficient to confirm acquisition artifacts; retain flag-only QC | pending |
 
+| 3a (statistical and sigma-envelope features) | 2026-11-20 | Extended the feature extraction pipeline with channel-specific skewness, kurtosis and Hilbert sigma-envelope statistics | N/A — feature extraction and descriptive validation only | Classification not yet evaluated | Retained as complementary statistical and spectral representations | To be completed |
+| 3b (sleep spindle features) | 2026-11-20 | Implemented continuous-segment spindle detection using the 11–16 Hz Hilbert envelope, with epoch-level event counts and temporal coverage for both EEG channels | N/A — synthetic and real-signal validation | Classification not yet evaluated | Retained to represent transient sigma activity beyond conventional spectral power | To be completed |
+| 3c (slow-wave features) | 2026-11-20 | Implemented slow-wave detection and six features describing absolute-threshold coverage, relative-threshold coverage and logarithmic peak-to-peak amplitude | N/A — 26 features successfully extracted from 13,645 epochs across five development recordings | Classification not yet evaluated | Retained because the features showed physiologically plausible stage-dependent distributions, particularly in N3 | `dcfd305` |
+| 3d (K-complex candidate investigation) | 2026-11-28 | Investigated morphological K-complex candidates, local background contrast and potential ocular contamination on five development recordings | N/A — 42,785 initial candidates; substantial overlap with Wake activity and repetitive slow waves | Initial detector insufficiently selective | Revised the detector using contextual and EOG-based candidate selection | To be completed |
+| 3e (EOG correction and K-complex refinement) | 2026-11-28 | Tested recording-level EOG regression, rejected global correction, and introduced contextual and EOG-based candidate selection | N/A — 4,961 retained candidates versus 42,785 initial candidates (88.4% reduction) | Improved candidate selectivity; clinical detection accuracy not established | Retained uncorrected EEG and empirical candidate selection to avoid unjustified signal modification | `6a838db` |
+| 3f (full-cohort feature extraction) | 2026-11-30 | Integrated all 32 eligible features and applied the extended extraction pipeline to the full development cohort | N/A — 360,621 epochs, 133 recordings, 68 development subjects and 32 features | Classification not yet evaluated | Retained for complementary descriptive analysis and controlled feature-family ablation studies | To be completed |
+
 | 4 |  |  |  | yes / no |  |  |
 | 4 |  |  |  | yes / no |  |  |
 | 4 |  |  |  | yes / no |  |  |
@@ -81,6 +88,681 @@ spread is half a result.
 *"Better" means better under the same honest harness — same split unit, same evaluation mode, same seed. A change that lowers the metric can still be the right call (simpler, faster, more robust across subjects, removes a leak). Say so in the column instead of quietly reverting it: "kept — κ fell 0.02 but the worst-subject κ rose from 0.18 to 0.31" is a stronger result than a silent higher mean.*
 
 ## Detailed log
+
+
+### Extended feature extraction and full-cohort validation — Lili, 2026-11-30
+
+#### Objective
+
+The objective of this iteration was to extend the existing
+feature representation with statistical, spectral and
+physiologically motivated event-based descriptors for
+automatic sleep-stage classification.
+
+The extended extraction pipeline was developed and validated
+in `tests/test_features_all2.py`.
+
+The investigation focused on three characteristic EEG
+phenomena: sleep spindles, slow waves and K-complexes.
+Both available EEG derivations, Fpz-Cz and Pz-Oz, were
+considered independently.
+
+#### Final feature inventory
+
+| Feature family | Feature names | Number |
+|---|---|---:|
+| Existing features | `eeg_rel_delta`, `eeg_rel_sigma`, `eeg_sef_95`, `eeg_zcr`, `eeg_dwt_d2_energy`, `emg_wl` | 6 |
+| Statistical moments | `fpz_skew`, `fpz_kurt`, `pz_skew`, `pz_kurt`, `eog_skew`, `eog_kurt` | 6 |
+| Sigma envelope | `fpz_sigma_hilbert_env_mean`, `fpz_sigma_hilbert_env_p95`, `pz_sigma_hilbert_env_mean`, `pz_sigma_hilbert_env_p95` | 4 |
+| Sleep spindles | `fpz_spindle_hilbert_count`, `fpz_spindle_hilbert_frac`, `pz_spindle_hilbert_count`, `pz_spindle_hilbert_frac` | 4 |
+| Slow waves | `fpz_sw_frac75`, `fpz_sw_frac_rel`, `fpz_sw_log_ptp`, `pz_sw_frac75`, `pz_sw_frac_rel`, `pz_sw_log_ptp` | 6 |
+| K-complexes | `fpz_kc_count`, `fpz_kc_max_amp`, `fpz_kc_spindle`, `pz_kc_count`, `pz_kc_max_amp`, `pz_kc_spindle` | 6 |
+| **Total** | | **32** |
+
+EMG median frequency in the 10–45 Hz band was excluded
+because the native EMG envelope sampling rate is 1 Hz.
+Resampling cannot recover frequency information that was
+not present in the original recording.
+
+The six existing features in this experimental extraction
+script should not be confused with the 11 supplied features
+of the official classification baseline.
+
+#### Full-cohort extraction
+
+Following the initial validation on five development
+recordings, the extended pipeline was applied to the
+complete development cohort.
+
+| Parameter | Value |
+|---|---:|
+| Development subjects | 68 |
+| Recordings | 133 |
+| Epoch duration | 30 s |
+| Total epochs | 360,621 |
+| Extracted features | 32 |
+| Broken epochs flagged | 748 |
+| Clipping epochs flagged | 1,227 |
+
+The preprocessing configuration used band-pass filtering
+for both EEG channels and non-destructive quality-control
+flagging.
+
+No epochs were excluded based on the quality-control flags.
+The overlap between broken and clipping flags will be
+checked during the complementary statistical analysis.
+
+#### Sleep-stage distribution
+
+| Sleep stage | Number of epochs |
+|---|---:|
+| W | 248,341 |
+| N1 | 17,877 |
+| N2 | 60,494 |
+| N3 | 11,610 |
+| REM | 22,299 |
+| **Total** | **360,621** |
+
+The substantial imbalance between Wake and the sleep stages
+must be considered when interpreting pooled feature
+statistics and event counts.
+
+#### Saved results and provenance
+
+- Extraction script: `tests/test_features_all2.py`
+- Run ID: `20261130_193625`
+- Feature dataset:
+  `results/sleepedf_features_20261130_193625.csv`
+- Extraction metadata:
+  `results/sleepedf_features_20261130_193625.json`
+- Dataset split: development
+- Split unit: subject
+- Final holdout subjects excluded.
+
+#### Current status
+
+The feature extraction stage is complete for the current
+32-feature configuration.
+
+Complementary subject-level descriptive analysis,
+quality-control sensitivity analysis, feature correlation
+analysis and sparsity analysis will be performed before
+the classification experiments.
+
+The predictive contribution of the individual feature
+families remains to be established through controlled
+ablation studies using the existing five fixed
+subject-wise development folds.
+
+Successful extraction and physiological plausibility do
+not establish improved classification performance.
+
+
+### K-complex detection, ocular artifact investigation and feature development — Lili, 2026-11-28
+
+#### Objective
+
+The objective was to extract complementary descriptors
+of K-complex-like EEG activity from Fpz-Cz and Pz-Oz:
+
+- Number of detected K-complex candidates.
+- Maximum logarithmic peak-to-peak amplitude.
+- Number of K-complex candidates followed by a spindle.
+
+The detector was developed as an empirical feature
+extraction method rather than a clinically validated
+event annotation system.
+
+#### Initial morphological detector
+
+The EEG was filtered in the 0.5–4 Hz band using a
+fourth-order zero-phase Butterworth filter.
+
+Filtering and event detection were performed within
+continuous recording segments to avoid artificial
+connections across temporal gaps.
+
+The initial detector identified a negative half-wave
+followed by a positive component.
+
+| Detection parameter | Initial criterion |
+|---|---|
+| Negative half-wave duration | 0.1–0.5 s |
+| Total event duration | 0.5–1.5 s |
+| Minimum negative peak magnitude | 30 µV |
+| Minimum positive peak | 20 µV |
+| Minimum peak-to-peak amplitude | 75 µV |
+| Negative-to-positive peak delay | 0.1–0.5 s |
+
+These thresholds were empirical development parameters,
+not universal clinical K-complex scoring criteria.
+
+Synthetic tests verified the detection of valid
+biphasic events, rejection of events violating the
+morphological criteria, empty-signal handling and
+correct treatment of continuous and discontinuous
+epoch boundaries.
+
+#### Overlap with slow waves
+
+A synthetic 1 Hz sinusoidal signal also produced
+K-complex candidates, demonstrating that morphology
+and amplitude alone were insufficient to distinguish
+isolated K-complex-like events from repetitive
+slow-wave activity.
+
+The literature review supported the existence of
+substantial physiological and morphological overlap
+between K-complexes and other sleep slow waves.
+
+Reference:
+
+Halász, P. (2016). The K-complex as a special reactive
+sleep slow wave – A theoretical update.
+Sleep Medicine Reviews, 29, 34–40.
+https://doi.org/10.1016/j.smrv.2015.09.004
+
+Consequently, mutually exclusive slow-wave and
+K-complex definitions were not imposed.
+
+Instead, additional contextual descriptors were
+investigated to improve candidate selectivity.
+
+#### Initial real-recording investigation
+
+The detector was applied to five development recordings:
+
+- SC4001E0
+- SC4011E0
+- SC4021E0
+- SC4031E0
+- SC4041E0
+
+The initial detector produced 42,785 candidates.
+
+| Channel | W | N1 | N2 | N3 | REM | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| Fpz-Cz | 37,141 | 43 | 1,007 | 2,511 | 27 | 40,729 |
+| Pz-Oz | 509 | 34 | 665 | 836 | 12 | 2,056 |
+| Total | 37,650 | 77 | 1,672 | 3,347 | 39 | 42,785 |
+
+The high number of frontal Wake candidates suggested
+insufficient specificity and motivated further
+investigation of potential ocular contamination.
+
+Repetitive slow-wave activity in N3 also frequently
+satisfied the initial morphological criteria.
+
+#### Contextual candidate characterization
+
+Each candidate was characterized using:
+
+- Negative and positive half-wave durations.
+- Total duration and peak-to-peak amplitude.
+- Negative-to-positive peak delay.
+- Relative negative half-wave duration.
+- Negative slope.
+- Amplitude contrast relative to the local EEG background.
+- EOG peak-to-peak amplitude during the event.
+- EOG-to-EEG peak-to-peak amplitude ratio.
+- EOG amplitude in the surrounding temporal context.
+- Signed and absolute EEG–EOG correlation.
+
+Local EEG background amplitude was estimated using the
+difference between the 95th and 5th percentiles of
+surrounding samples, excluding the candidate itself.
+
+Sleep-stage labels were used for descriptive evaluation
+and candidate inspection, not as detector inputs.
+
+#### Visual inspection
+
+Ten representative candidates were selected for visual
+inspection across five diagnostic categories:
+
+- Relatively isolated N2 candidates.
+- Repetitive N3 slow-wave candidates.
+- Wake candidates with high EOG activity.
+- N2 candidates with high EOG activity.
+- Wake candidates with low EOG activity.
+
+The inspection demonstrated that:
+
+- Some Wake candidates coincided with substantial
+  ocular activity.
+- High EEG–EOG correlation alone did not establish
+  ocular contamination.
+- Low zero-lag correlation did not exclude nearby
+  ocular activity.
+- Some Wake candidates remained morphologically
+  plausible despite relatively low EOG amplitude.
+- Non-ocular signal disturbances could also satisfy
+  the morphological detection criteria.
+
+No event-level expert annotations were available.
+The visual inspection therefore provided qualitative
+diagnostic evidence rather than detection sensitivity
+or specificity estimates.
+
+Diagnostic directory:
+`results/k_complex_inspection_20261128_111651/`.
+
+#### Investigation of EOG regression correction
+
+A recording-level ordinary least-squares regression
+approach was investigated to reduce potential ocular
+contamination in the 0.5–4 Hz EEG component.
+
+A separate regression coefficient was estimated for
+each EEG channel using the corresponding filtered EOG.
+
+The corrected EEG was obtained by subtracting the
+estimated centered EOG contribution.
+
+Synthetic validation confirmed the expected numerical
+behavior of the regression implementation.
+
+However, real-recording evaluation showed limited
+global correction:
+
+| Metric | Fpz-Cz | Pz-Oz |
+|---|---:|---:|
+| Median variance removed | 0.278% | 0.058% |
+| Median RMS of removed component | 1.064 µV | 0.178 µV |
+
+Among the ten inspected candidates, nine showed an
+absolute peak-to-peak amplitude change below 0.3%.
+
+In one frontal Wake candidate with substantial ocular
+activity, regression increased the candidate amplitude
+from approximately 89.3 µV to 97.7 µV (+9.3%).
+
+The global regression coefficient had the opposite
+sign to the local EEG–EOG relationship in this example.
+
+These observations suggested that a single
+recording-level coefficient was insufficient to
+describe local EEG–EOG relationships reliably.
+
+Global EOG regression was therefore not integrated
+into the final feature extraction pipeline.
+
+This decision also avoided potentially removing
+physiological EEG activity correlated with EOG.
+
+Saved exploratory results:
+
+- `results/eog_correction_study_20261128_120040.csv`
+- `results/eog_correction_inspection_20261128_121705/`
+
+#### Final contextual candidate selection
+
+The following additional criteria were selected
+after inspecting the development recordings:
+
+| Parameter | Retention criterion |
+|---|---|
+| Local EEG context amplitude ratio | >= 1.3 |
+| EOG-to-EEG event amplitude ratio | <= 1.0 |
+| EOG contextual peak-to-peak amplitude | <= 100 µV |
+
+The EEG context ratio compares the candidate
+peak-to-peak amplitude with the robust amplitude
+of its surrounding EEG background.
+
+The contextual EOG amplitude is measured over
+the candidate interval extended by 0.5 s on
+each side, without crossing temporal gaps.
+
+Candidates with non-finite selection descriptors
+are rejected.
+
+No fixed EEG–EOG correlation threshold was retained,
+because correlation alone did not reliably distinguish
+physiological activity from ocular contamination.
+
+The same selection criteria were used for both
+EEG channels.
+
+#### Candidate selection results
+
+| Channel | Stage | Initial candidates | Retained candidates |
+|---|---|---:|---:|
+| Fpz-Cz | W | 37,141 | 2,747 |
+| Fpz-Cz | N1 | 43 | 17 |
+| Fpz-Cz | N2 | 1,007 | 772 |
+| Fpz-Cz | N3 | 2,511 | 754 |
+| Fpz-Cz | REM | 27 | 15 |
+| Pz-Oz | W | 509 | 16 |
+| Pz-Oz | N1 | 34 | 8 |
+| Pz-Oz | N2 | 665 | 373 |
+| Pz-Oz | N3 | 836 | 249 |
+| Pz-Oz | REM | 12 | 10 |
+| **Total** | | **42,785** | **4,961** |
+
+The additional selection criteria reduced the total
+number of candidates by 88.4%.
+
+The proportion of initial N2 candidates retained was
+76.7% for Fpz-Cz and 56.1% for Pz-Oz.
+
+A stricter context ratio of 1.5 was also considered,
+but retained fewer N2 candidates: 64.4% for Fpz-Cz
+and 39.7% for Pz-Oz.
+
+The context ratio threshold of 1.3 was therefore
+retained as an empirical compromise.
+
+These retention percentages are not estimates of
+clinical sensitivity, because the initial candidates
+were not expert-validated K-complex annotations.
+
+#### Final epoch-level features
+
+For each EEG channel, three features were extracted:
+
+| Feature suffix | Definition |
+|---|---|
+| `kc_count` | Number of retained candidates starting in the epoch |
+| `kc_max_amp` | log(1 + maximum candidate peak-to-peak amplitude in µV) |
+| `kc_spindle` | Number of retained candidates followed by a detected spindle within 1 s |
+
+Amplitude is set to zero when no candidate starts
+in the epoch.
+
+The K-complex–spindle delay is measured from the
+end of the K-complex candidate to the start of
+the subsequent spindle.
+
+Associations are restricted to the same EEG channel
+and continuous recording segment.
+
+Each K-complex candidate contributes at most one
+association. The association is not a one-to-one
+matching between all K-complexes and spindles.
+
+Events and associations may cross continuous epoch
+boundaries but cannot cross temporal gaps.
+
+#### Five-recording integration results
+
+| Recording | Fpz KC count | Pz KC count | Fpz KC-spindle | Pz KC-spindle |
+|---|---:|---:|---:|---:|
+| SC4001E0 | 1,441 | 136 | 31 | 1 |
+| SC4011E0 | 1,438 | 28 | 34 | 0 |
+| SC4021E0 | 507 | 152 | 17 | 0 |
+| SC4031E0 | 153 | 333 | 1 | 4 |
+| SC4041E0 | 766 | 7 | 8 | 0 |
+| **Total** | **4,305** | **656** | **91** | **5** |
+
+The integrated extraction produced 32 eligible
+features for 13,645 epochs.
+
+Validation checks included finite feature values,
+correct output dimensions, non-negative integer
+event counts, valid coverage fractions and
+K-complex–spindle counts not exceeding the
+corresponding K-complex counts.
+
+The maximum K-complex amplitude was also verified
+to be zero if and only if the corresponding
+candidate count was zero.
+
+#### Limitations and next steps
+
+The detector remains heuristic and was refined
+using the same five development recordings.
+
+Substantial differences were observed between
+recordings and EEG channels.
+
+Residual Wake candidates and high N3 candidate
+density demonstrate that the detector is not
+specific to clinically scored N2 K-complexes.
+
+K-complex–spindle associations were particularly
+sparse, especially in Pz-Oz.
+
+The thresholds were not validated against
+independent expert event annotations.
+
+The features are retained as candidate descriptors
+for subsequent statistical analysis and
+sleep-stage classification.
+
+Their predictive contribution will be evaluated
+through feature-family ablation rather than
+assuming that physiological plausibility
+guarantees improved classification.
+
+Exploratory correction and visualization functions
+were removed from the final extraction script after
+the methodological decisions were completed.
+The experimental results were retained separately.
+
+
+### Slow-wave detection and feature development — Lili, 2026-11-20
+
+#### Objective
+
+Six features were developed to characterize
+slow-wave activity independently in Fpz-Cz
+and Pz-Oz.
+
+The objective was to complement conventional
+relative delta power with descriptors of
+individual slow-wave events, their amplitude
+and their temporal coverage.
+
+#### Signal processing and event detection
+
+The EEG was filtered between 0.5 and 4 Hz
+using a fourth-order zero-phase Butterworth
+band-pass filter.
+
+Continuous recording segments were identified
+from the original epoch onsets.
+
+Filtering and detection were performed within
+these segments rather than independently
+within each 30-second epoch.
+
+This approach preserved events crossing
+continuous epoch boundaries while preventing
+artificial events across temporal gaps.
+
+Negative half-waves with durations between
+0.25 and 1.0 s were identified using
+zero-crossings.
+
+Each retained negative half-wave was associated
+with its subsequent positive component to
+calculate peak-to-peak amplitude.
+
+#### Extracted features
+
+| Feature suffix | Definition |
+|---|---|
+| `sw_frac75` | Fraction of the epoch covered by slow-wave candidates with peak-to-peak amplitude greater than 75 µV |
+| `sw_frac_rel` | Fraction of the epoch covered by candidates with amplitude greater than twice the recording-specific median candidate amplitude |
+| `sw_log_ptp` | log(1 + mean peak-to-peak amplitude in µV of candidates starting in the epoch) |
+
+The relative amplitude threshold was calculated
+independently for each recording and EEG channel.
+
+Temporal coverage was distributed across all
+epochs intersected by an event.
+
+Boolean coverage masks prevented overlapping
+events from producing fractions greater than one.
+
+The amplitude feature was assigned according
+to the epoch containing the event onset.
+
+Epochs without detected candidates received
+a zero amplitude feature.
+
+#### Validation
+
+Synthetic tests were used to verify:
+
+- Slow-wave band-pass filtering.
+- Negative half-wave detection.
+- Peak-to-peak amplitude calculation.
+- Detection across continuous epoch boundaries.
+- Prevention of detection across temporal gaps.
+- Absolute-threshold coverage.
+- Relative-threshold coverage.
+- Logarithmic amplitude aggregation.
+- Empty-event handling.
+
+The extended extraction was subsequently
+evaluated on five development recordings,
+producing 26 features for 13,645 epochs.
+
+#### Physiological interpretation
+
+All six slow-wave features showed their
+highest pooled stage-wise means in N3
+in the initial five-recording investigation.
+
+This was consistent with the importance of
+high-amplitude slow activity during deep sleep.
+
+However, substantial frontal slow-wave activity
+was also observed during Wake.
+
+Visual inspection of selected high-amplitude
+Wake and N3 epochs suggested that some frontal
+Wake events coincided with ocular activity,
+whereas other events could not be confidently
+attributed to ocular contamination.
+
+The Pz-Oz features showed more favorable
+Wake–N3 separation in the initial descriptive
+analysis, although subject variability remained.
+
+The absolute and relative coverage thresholds
+were retained as complementary representations
+pending classification evaluation.
+
+#### Saved results
+
+- `results/sleepedf_features_20261120_184757.csv`
+- Commit: `dcfd305`
+
+#### Limitations
+
+The detected events are algorithmic slow-wave
+candidates, not expert-scored slow waves.
+
+The relative threshold depends on the amplitude
+distribution of the entire recording.
+
+The absolute threshold may be sensitive to
+individual EEG amplitude differences,
+electrode derivation and artifacts.
+
+The descriptive analysis was initially limited
+to five development recordings.
+
+No improvement in classification performance
+has yet been established.
+
+
+### Statistical moments, sigma-envelope and spindle features — Lili, 2026-11-20
+
+#### Statistical moments
+
+Skewness and kurtosis were extracted independently from Fpz-Cz, Pz-Oz and EOG.
+
+Skewness describes the asymmetry of the signal amplitude distribution, while kurtosis characterizes the standardized fourth moment and sensitivity to extreme amplitudes.
+
+Skewness and Pearson kurtosis were calculated using bias-corrected estimators.
+
+Pearson kurtosis was retained without logarithmic transformation, with a reference value of 3 for a Gaussian distribution.
+
+Near-constant epochs were identified using a minimum standard deviation threshold of 0.1 µV to avoid numerically unstable moment estimates.
+
+These six features complement the existing spectral and temporal descriptors.
+
+Their sensitivity to unusual amplitudes and signal disturbances will be investigated through quality-control sensitivity analysis.
+
+#### Sigma-envelope features
+
+The Hilbert amplitude envelope of the 11–16 Hz EEG component was used to characterize transient sigma-band activity.
+
+For each EEG channel, two features were extracted:
+
+- Natural logarithm of the mean normalized sigma-envelope amplitude.
+- Natural logarithm of the 95th percentile of the normalized sigma-envelope amplitude.
+
+The envelope was normalized using its recording-specific median, calculated independently for each EEG channel.
+This normalization reduces the influence of differences in absolute signal amplitude between recordings.
+
+These features describe the amplitude distribution of sigma activity without requiring every transient to satisfy explicit spindle detection criteria.
+
+#### Sleep spindle detection
+
+The sigma envelope was computed within continuous recording segments.
+
+Candidate spindle detection used two adaptive thresholds derived from the envelope distribution:
+
+- Mean plus one standard deviation.
+- Mean plus three standard deviations.
+
+Nearby candidate intervals separated by less than 1 s were merged.
+
+After merging, retained events were required
+to have durations between 0.5 and 2.0 s.
+
+The thresholds and merging rules were empirical algorithmic choices.
+
+#### Epoch-level spindle features
+
+Two features were extracted for each EEG channel:
+
+| Feature suffix | Definition |
+|---|---|
+| `spindle_hilbert_count` | Number of detected spindle candidates starting in the epoch |
+| `spindle_hilbert_frac` | Fraction of the epoch covered by detected spindle candidates |
+
+Temporal coverage was distributed across
+continuous epoch boundaries.
+
+Detection and aggregation respected temporal
+gaps in the original recording.
+
+The spindle detector was subsequently extended
+to optionally return event start and end indices,
+while preserving the existing count and coverage
+outputs.
+
+These event indices were reused for the
+K-complex–spindle association features.
+
+#### Validation and limitations
+
+Synthetic and real-recording checks were used
+to verify event detection, epoch-level aggregation
+and the treatment of temporal boundaries.
+
+The sigma-envelope features and spindle features
+are related but describe different aspects of
+sigma-band activity.
+
+The envelope statistics describe continuous
+amplitude distributions, whereas the event
+features describe detected transient occurrences
+and temporal coverage.
+
+Their potential redundancy and complementary
+predictive value will be assessed using
+correlation analysis and feature-family ablation.
+
+The spindle candidates were not validated
+against independent expert spindle annotations.
+
 
 ### Feature summary on 2 subjects (SC4001, SC4011, SC4002, SC4022) - Lucas 10-11-2026
 
@@ -1735,7 +2417,18 @@ add rows as the pipeline grows, and note the alternative you rejected.
 | 2. Signal quality — EOG and EMG | Preserve original signals; no additional correction | Automatic exclusion based on extreme standard deviation; EOG/EMG denoising | EDF-limit audit found one EOG boundary sample and no EMG boundary samples across 133 recordings; visual variability alone did not establish artifacts. | 2s–2t | No — preprocessing investigation closed |
 
 
-| 3. Feature extraction |  |  |  |  |  |
+
+| 3. Feature extraction — statistical moments | Channel-specific skewness and kurtosis for both EEG channels and EOG | Restrict statistical moments to Fpz-Cz | Additional channels may contain complementary amplitude-distribution information | 3a | Pending ablation |
+| 3. Feature extraction — EMG median frequency | Exclude the 10–45 Hz EMG median-frequency feature | Calculate the feature after resampling the EMG envelope | The native 1 Hz sampling rate does not contain the required frequency information | 3a | No |
+| 3. Feature extraction — event boundaries | Filter and detect events within continuous recording segments | Independent filtering and detection within each epoch; concatenate discontinuous epochs | Preserves events crossing continuous epoch boundaries without creating artificial continuity across temporal gaps | 3b–3e | No |
+| 3. Feature extraction — spindle representation | Retain both sigma-envelope statistics and spindle count/coverage | Retain only spectral sigma power or envelope statistics | Continuous sigma amplitude and detected transient events provide different representations of sigma activity | 3b | Pending correlation analysis and ablation |
+| 3. Feature extraction — slow-wave amplitude thresholds | Retain fixed 75 µV and recording-specific relative thresholds | Use only an absolute or only a relative threshold | Absolute and relative thresholds characterize complementary aspects of slow-wave activity and individual amplitude variability | 3c | Pending ablation |
+| 3. Feature extraction — slow-wave and K-complex overlap | Allow overlapping slow-wave and K-complex candidates | Enforce mutually exclusive event definitions | Synthetic tests and literature review showed substantial morphological and physiological overlap | 3d | Yes — contextual selection added |
+| 3. Feature extraction — EOG correction | Preserve uncorrected EEG and use EOG-based candidate selection | Global recording-level EOG regression | Regression produced limited correction and increased the amplitude of one strongly EOG-associated Wake candidate | 3e | Yes — regression investigated and rejected |
+| 3. Feature extraction — K-complex selection | Context ratio >= 1.3, EOG/EEG ratio <= 1.0 and contextual EOG amplitude <= 100 µV | Morphological criteria alone; stricter context ratio; fixed EEG–EOG correlation threshold | Reduced initial candidates by 88.4% while retaining more N2 candidates than the stricter context criterion | 3e | Pending independent validation and ablation |
+| 3. Feature extraction — KC-spindle association | Count candidates followed by a same-channel spindle within 1 s of candidate termination | Binary epoch-level association; association based on event onset | Event-level counts preserve the number of detected associations and allow continuous cross-epoch matching | 3e | Pending sparsity analysis and ablation |
+| 3. Feature extraction — full-cohort representation | Retain all 32 eligible features for the initial evaluation | Remove sparse or correlated features before evaluation | Feature removal should be supported by descriptive evidence and controlled classification comparisons | 3f | Pending feature-family ablation |
+
 | 4. Feature selection | *e.g.* `select="none"` | ANOVA `SelectKBest`, tree importances | 14 features vs. ~1 800 epochs — pruning risked more than it saved | 1 | *e.g.* **yes, iter 4** — `select_k=20` was a no-op (harness said so); switched to `k=6` |
 | 5. Classification, incl. `imbalance` | *e.g.* `imbalance="balanced"` | `"none"`, `"resample"`, `"threshold"` | *(if you kept the default, say you looked and why — a silent default earns nothing)* |  |  |
 | 6. Inference |  |  |  |  |  |
@@ -1758,6 +2451,8 @@ diagnose from.
 | 4 | Full-cohort QC identified 748 P3 near-flat epochs and 2,882 P5 suspected-clipping epochs; stage-specific error analysis showed mixed associations and strong Wake dominance among flagged epochs | Earlier P3 strategy automatically excluded near-flat epochs | Revised the integrated P3 behavior from exclusion to flag-only QC, while preserving P5 as flag-only | No new classifier score was generated for the integrated configuration; the existing P1 predictions remain unchanged because QC flags are not used for feature extraction or classification |
 | 5 | Combined P1+P2 reduced pooled κ from 0.731 to 0.702 relative to P1, with 53/68 subjects showing lower κ | Earlier hypothesis that band-pass filtering before wavelet denoising might improve the current feature representation | Implemented and evaluated sequential P1+P2 db4 preprocessing, then rejected it for the selected pipeline | Mean subject κ decreased from 0.728 to 0.696; mean paired Δκ = −0.0321 (SD 0.0553) |
 | 6 | The earlier P5 heuristic flagged 2,882 epochs on the 68-subject cohort, but repeated recording extrema alone did not establish correspondence with EDF acquisition limits | Stage 2 — interpretation and specificity of the P5 suspected-clipping detector | Revisited the detection criterion using plateaus of at least 10 samples and independently verified EDF physical limits; produced 1,227 strict flags, all associated with EDF boundaries | No new classifier evaluation; this was a refinement of signal-quality evidence, not a performance improvement |
+| 7 | A synthetic 1 Hz sinusoid satisfied the initial K-complex morphological criteria, and real-recording analysis produced 42,785 candidates with substantial Wake and N3 activity | Initial assumption that biphasic morphology, duration and amplitude were sufficient to identify K-complex-like events | Revisited the detector using local EEG context and EOG-based candidate characterization rather than enforcing mutually exclusive slow-wave and K-complex definitions | Retained 4,961 candidates after contextual selection, an 88.4% reduction; clinical detection accuracy and classification performance remain unevaluated |
+| 8 | Recording-level EOG regression produced minimal correction in most inspected candidates and increased the amplitude of one strongly EOG-associated Wake candidate by 9.3% | Hypothesis that global linear EOG subtraction would improve the EEG representation for K-complex detection | Rejected global EOG regression and retained uncorrected EEG with contextual EOG-based candidate selection | Avoided an unjustified signal transformation; no classification metric was generated for this diagnostic experiment |
 
 
 ## Who did what
@@ -1785,6 +2480,13 @@ between iterations. Record what actually happened.
 | 2r | Lili | Investigated EEG plateaus and clipping across 133 recordings; inspected EDF physical/digital limits; validated strict clipping candidates; quantified stage distribution and severity; generated epoch-level quality flags without modifying signals | |
 | 2s | Lili | Audited original EOG and EMG channels across 133 recordings; examined native sampling rates, EDF boundaries and epoch variability; compared original 1 Hz EMG samples with resampled signals | |
 | 2t | Lili | Performed final aligned EEG/EOG/EMG visual inspection; documented ambiguous multichannel variations and justified the decision not to introduce further automatic preprocessing | |
+
+| 3a | Lili | Implemented and investigated channel-specific skewness, kurtosis and sigma Hilbert-envelope features; documented the exclusion of EMG median frequency due to the native sampling-rate limitation | |
+| 3b | Lili | Implemented continuous-segment spindle detection, adaptive envelope thresholds, event merging, duration constraints, epoch-level spindle counts and temporal coverage; validated event aggregation and temporal boundary handling | |
+| 3c | Lili | Designed and implemented slow-wave detection and six EEG features; developed synthetic validation tests; evaluated fixed and relative amplitude thresholds, temporal coverage and logarithmic amplitude aggregation; investigated stage-dependent distributions and selected extreme epochs | |
+| 3d | Lili | Designed and implemented the initial morphological K-complex detector; performed synthetic rejection and boundary tests; investigated overlap with slow waves; reviewed relevant literature; characterized candidates and performed visual inspection of EEG/EOG relationships | |
+| 3e | Lili | Implemented and evaluated recording-level EOG regression; analysed global and local correction results; rejected global correction; selected contextual and EOG-based K-complex criteria; implemented K-complex count, amplitude and spindle-association features; validated the integrated extraction and cleaned exploratory code | |
+| 3f | Lili | Applied the extended 32-feature extraction pipeline to 68 development subjects and 133 recordings; generated the 360,621-epoch feature dataset and extraction metadata; documented the feature inventory, methodological decisions, quality-control counts and limitations | |
 
 
 
