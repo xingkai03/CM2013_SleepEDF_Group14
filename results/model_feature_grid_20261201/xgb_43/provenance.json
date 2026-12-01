@@ -1,0 +1,97 @@
+{
+  "started_utc": "2026-12-01T10:02:49.414974+00:00",
+  "finished_utc": "2026-12-01T10:03:20.456202+00:00",
+  "model": "xgb",
+  "n_features": 43,
+  "features": [
+    "eeg_delta",
+    "eeg_theta",
+    "eeg_alpha",
+    "eeg_sigma",
+    "eeg_beta",
+    "eeg_hjorth_activity",
+    "eeg_hjorth_mobility",
+    "eeg_hjorth_complexity",
+    "eeg_spec_entropy",
+    "eog_movement",
+    "emg_rms",
+    "eeg_rel_delta",
+    "eeg_rel_sigma",
+    "eeg_sef_95",
+    "eeg_zcr",
+    "eeg_dwt_d2_energy",
+    "emg_wl",
+    "fpz_skew",
+    "pz_skew",
+    "eog_skew",
+    "fpz_kurt",
+    "pz_kurt",
+    "eog_kurt",
+    "fpz_sigma_hilbert_env_mean",
+    "fpz_sigma_hilbert_env_p95",
+    "pz_sigma_hilbert_env_mean",
+    "pz_sigma_hilbert_env_p95",
+    "fpz_spindle_hilbert_count",
+    "fpz_spindle_hilbert_frac",
+    "pz_spindle_hilbert_count",
+    "pz_spindle_hilbert_frac",
+    "fpz_sw_frac75",
+    "fpz_sw_frac_rel",
+    "fpz_sw_log_ptp",
+    "pz_sw_frac75",
+    "pz_sw_frac_rel",
+    "pz_sw_log_ptp",
+    "fpz_kc_count",
+    "fpz_kc_max_amp",
+    "fpz_kc_spindle",
+    "pz_kc_count",
+    "pz_kc_max_amp",
+    "pz_kc_spindle"
+  ],
+  "nan_cells": {},
+  "folds": [
+    {
+      "fold": 0,
+      "seconds": 5.455982290965039,
+      "train_rows": 290405,
+      "warnings": []
+    },
+    {
+      "fold": 1,
+      "seconds": 5.909131791966502,
+      "train_rows": 285309,
+      "warnings": []
+    },
+    {
+      "fold": 2,
+      "seconds": 5.9056419589906,
+      "train_rows": 286790,
+      "warnings": []
+    },
+    {
+      "fold": 3,
+      "seconds": 6.053194917039946,
+      "train_rows": 289643,
+      "warnings": []
+    },
+    {
+      "fold": 4,
+      "seconds": 5.851695750025101,
+      "train_rows": 290337,
+      "warnings": []
+    }
+  ],
+  "seed": 0,
+  "preprocess": "P1",
+  "fold_plan_from": "real__P1_20261029T161038916244Z",
+  "extended_features_sha256": "33956407e9e37376b193891c16e1ad0a3396f8d6ad82d3687e7974828db19852",
+  "script_sha256": "43ae13ebe84f9f2ce18ddc1d1c26b436fb2e67da8e17e63c9dd97af96f98fcf0",
+  "python": "3.11.14",
+  "packages": {
+    "numpy": "2.2.6",
+    "scipy": "1.15.3",
+    "scikit-learn": "1.7.2",
+    "mne": "1.10.1",
+    "xgboost": "3.2.0"
+  }
+}
