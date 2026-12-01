@@ -68,6 +68,83 @@ FEATURE_NAMES = (
     "pz_kc_count",
     "pz_kc_max_amp",
     "pz_kc_spindle",
+    # Extended spectral, EOG and EMG features
+    "fpz_log_sdelta",
+    "fpz_log_fdelta",
+    "fpz_log_theta",
+    "fpz_log_alpha",
+    "fpz_log_sigma",
+    "fpz_log_beta",
+    "fpz_rel_sdelta",
+    "fpz_rel_fdelta",
+    "fpz_rel_theta",
+    "fpz_rel_alpha",
+    "fpz_rel_beta",
+    "fpz_theta_delta",
+    "fpz_alpha_theta",
+    "fpz_sigma_ad",
+    "fpz_slow_fast",
+    "fpz_sef50",
+    "fpz_peak_freq",
+    "fpz_slope",
+    "fpz_log_sd",
+    "pz_log_sdelta",
+    "pz_log_fdelta",
+    "pz_log_theta",
+    "pz_log_alpha",
+    "pz_log_sigma",
+    "pz_log_beta",
+    "pz_rel_sdelta",
+    "pz_rel_fdelta",
+    "pz_rel_theta",
+    "pz_rel_alpha",
+    "pz_rel_sigma",
+    "pz_rel_beta",
+    "pz_theta_delta",
+    "pz_alpha_theta",
+    "pz_sigma_ad",
+    "pz_slow_fast",
+    "pz_sef50",
+    "pz_sef95",
+    "pz_spec_entropy",
+    "pz_peak_freq",
+    "pz_slope",
+    "pz_log_sd",
+    "pz_hjorth_mob",
+    "pz_hjorth_comp",
+    "pz_zcr",
+    "eog_log_sdelta",
+    "eog_log_fdelta",
+    "eog_log_theta",
+    "eog_log_alpha",
+    "eog_log_sigma",
+    "eog_log_beta",
+    "eog_rel_sdelta",
+    "eog_rel_fdelta",
+    "eog_rel_theta",
+    "eog_rel_alpha",
+    "eog_rel_sigma",
+    "eog_rel_beta",
+    "eog_theta_delta",
+    "eog_alpha_theta",
+    "eog_sigma_ad",
+    "eog_slow_fast",
+    "eog_sef50",
+    "eog_sef95",
+    "eog_spec_entropy",
+    "eog_peak_freq",
+    "eog_slope",
+    "eog_log_sd",
+    "eog_hjorth_mob",
+    "eog_hjorth_comp",
+    "eog_zcr",
+    "eog_rem_count",
+    "eog_fast_frac",
+    "eog_fpz_corr",
+    "emg_log_mean",
+    "emg_log_sd",
+    "emg_log_min",
+    "emg_log_max",
 )
 # Recordings to analyse. None = every *PSG.edf file in DATA_DIR.
 # To restrict the run, give a list of file prefixes, e.g. ["SC4001", "SC4002"].
@@ -2502,6 +2579,361 @@ def test_k_complex_eog_context_gap():
 
 
 # ---------------------------------------------------------
+# Extended spectral, EOG and EMG features
+# ---------------------------------------------------------
+# Bands in Hz. The upper edge is exclusive, except beta, which closes 0.5-30 Hz.
+EXTENDED_BANDS = {
+    "sdelta": (0.5, 2.0),
+    "fdelta": (2.0, 4.0),
+    "theta": (4.0, 8.0),
+    "alpha": (8.0, 11.0),
+    "sigma": (11.0, 16.0),
+    "beta": (16.0, 30.0),
+}
+EXTENDED_TOTAL_BAND = (0.5, 30.0)
+
+POWER_FLOOR_UV2 = 1e-3      # power floor before logs and ratios
+AMPLITUDE_FLOOR_UV = 1e-2   # amplitude floor before logs (EMG can be <= 0)
+MIN_SHAPE_STD_UV = 0.1      # below this a channel is treated as near-flat
+
+REM_LOWPASS_HZ = 5.0
+REM_VELOCITY_FACTOR = 5.0
+REM_MERGE_SEC = 0.1
+
+
+def compute_extended_spectral_features(
+    signal_uv: np.ndarray,
+    fs: float,
+    prefix: str,
+) -> Dict[str, np.ndarray]:
+    """
+    Band powers, band ratios and spectral shape of one channel.
+
+    Welch PSD with 2 s Hann windows (0.5 Hz bins).
+    Log powers are natural logs of µV² and ratios are natural-log ratios.
+
+    Parameters
+    ----------
+    signal_uv : array, shape (n_epochs, n_samples)
+        Signal in µV.
+    fs : float
+        Sampling frequency in Hz.
+    prefix : str
+        Channel prefix of the feature names.
+    """
+
+    freqs, psd = welch(
+        signal_uv,
+        fs=fs,
+        window="hann",
+        nperseg=int(min(2 * fs, signal_uv.shape[-1])),
+        axis=-1,
+    )
+
+    total_mask = (
+        (freqs >= EXTENDED_TOTAL_BAND[0])
+        & (freqs <= EXTENDED_TOTAL_BAND[1])
+    )
+    freqs, psd = freqs[total_mask], psd[:, total_mask]
+    df = freqs[1] - freqs[0]
+
+    total = psd.sum(axis=1) * df
+    valid = total > POWER_FLOOR_UV2
+
+    power = {}
+
+    for band, (low, high) in EXTENDED_BANDS.items():
+        upper = freqs <= high if band == "beta" else freqs < high
+        power[band] = psd[:, (freqs >= low) & upper].sum(axis=1) * df
+
+    floored = {
+        band: np.maximum(values, POWER_FLOOR_UV2)
+        for band, values in power.items()
+    }
+
+    feats = {}
+
+    for band in EXTENDED_BANDS:
+        feats[f"{prefix}_log_{band}"] = np.log(floored[band])
+        feats[f"{prefix}_rel_{band}"] = (
+            power[band] / np.maximum(total, POWER_FLOOR_UV2)
+        )
+
+    # ---- Stage-transition ratios ----
+    delta = np.maximum(power["sdelta"] + power["fdelta"], POWER_FLOOR_UV2)
+    alpha_beta = np.maximum(power["alpha"] + power["beta"], POWER_FLOOR_UV2)
+
+    feats[f"{prefix}_theta_delta"] = np.log(floored["theta"] / delta)
+    feats[f"{prefix}_alpha_theta"] = np.log(floored["alpha"] / floored["theta"])
+    feats[f"{prefix}_sigma_ad"] = np.log(floored["sigma"] / alpha_beta)
+    feats[f"{prefix}_slow_fast"] = np.log(delta / alpha_beta)
+
+    # ---- Spectral shape ----
+    cumulative = np.cumsum(psd, axis=1) * df
+
+    for percent in (50, 95):
+        edge = np.argmax(
+            cumulative >= percent / 100 * total[:, None],
+            axis=1,
+        )
+        feats[f"{prefix}_sef{percent}"] = np.where(valid, freqs[edge], 0.0)
+
+    prob = psd / np.maximum(psd.sum(axis=1, keepdims=True), 1e-12)
+    feats[f"{prefix}_spec_entropy"] = (
+        -(prob * np.log(prob + 1e-12)).sum(axis=1) / np.log(len(freqs))
+    )
+    feats[f"{prefix}_peak_freq"] = np.where(
+        valid, freqs[np.argmax(psd, axis=1)], 0.0
+    )
+
+    # Aperiodic slope: least-squares line of log PSD vs log f, 2-30 Hz.
+    fit = freqs >= 2.0
+    log_f = np.log(freqs[fit])
+    log_f = log_f - log_f.mean()
+    log_p = np.log(np.maximum(psd[:, fit], POWER_FLOOR_UV2 / 30))
+    feats[f"{prefix}_slope"] = np.einsum(
+        "ij,j->i",
+        log_p - log_p.mean(axis=1, keepdims=True),
+        log_f,
+    ) / np.sum(log_f ** 2)
+
+    return feats
+
+
+def compute_extended_time_features(
+    signal_uv: np.ndarray,
+    prefix: str,
+) -> Dict[str, np.ndarray]:
+    """Log SD, Hjorth mobility/complexity and zero-crossing rate."""
+
+    x = signal_uv - signal_uv.mean(axis=1, keepdims=True)
+    std = x.std(axis=1)
+    valid = std >= MIN_SHAPE_STD_UV
+
+    var0 = x.var(axis=1)
+    var1 = np.diff(x, axis=1).var(axis=1)
+    var2 = np.diff(x, n=2, axis=1).var(axis=1)
+
+    mobility = np.sqrt(
+        np.divide(var1, var0, out=np.zeros_like(var0), where=valid)
+    )
+    mobility_d = np.sqrt(
+        np.divide(
+            var2, var1,
+            out=np.zeros_like(var0),
+            where=valid & (var1 > 0),
+        )
+    )
+
+    # Carry the last nonzero sign through exact zeros, as for eeg_zcr.
+    signs = np.sign(x)
+    indices = np.maximum.accumulate(
+        np.where(signs != 0, np.arange(x.shape[1]), 0), axis=1
+    )
+    signs = np.take_along_axis(signs, indices, axis=1)
+    crossings = (signs[:, :-1] * signs[:, 1:]) < 0
+
+    return {
+        f"{prefix}_log_sd": np.log(np.maximum(std, AMPLITUDE_FLOOR_UV)),
+        f"{prefix}_hjorth_mob": mobility,
+        f"{prefix}_hjorth_comp": np.divide(
+            mobility_d, mobility,
+            out=np.zeros_like(mobility),
+            where=mobility > 0,
+        ),
+        f"{prefix}_zcr": crossings.sum(axis=1) / (x.shape[1] - 1),
+    }
+
+
+def compute_eye_movement_features(
+    eog_uv: np.ndarray,
+    fs: float,
+    epoch_onsets: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Eye-movement episodes per epoch and fraction of time in them.
+
+    An episode is a run where the velocity of the 5 Hz low-passed EOG
+    exceeds 5 times the recording median velocity. Runs closer than
+    0.1 s are counted once. The fraction is not merged. No stage labels
+    are used, and each continuous run of epochs is filtered separately.
+    """
+
+    n_epochs, n_samples = eog_uv.shape
+    runs = find_continuous_epoch_runs(epoch_onsets, n_samples)
+
+    sos = butter(
+        4,
+        REM_LOWPASS_HZ,
+        btype="lowpass",
+        fs=fs,
+        output="sos",
+    )
+
+    velocity = np.empty((n_epochs, n_samples))
+
+    for start, end in runs:
+        filtered = sosfiltfilt(sos, eog_uv[start:end].ravel())
+        velocity[start:end] = np.abs(
+            np.gradient(filtered) * fs
+        ).reshape(-1, n_samples)
+
+    threshold = REM_VELOCITY_FACTOR * np.median(velocity)
+    max_gap = int(round(REM_MERGE_SEC * fs))
+
+    count = np.zeros(n_epochs)
+    fraction = np.zeros(n_epochs)
+
+    for start, end in runs:
+        above = velocity[start:end].ravel() > threshold
+        edges = np.diff(np.r_[0, above.astype(np.int8), 0])
+        onsets = np.flatnonzero(edges == 1)
+        offsets = np.flatnonzero(edges == -1)
+
+        if len(onsets):
+            keep = np.r_[True, onsets[1:] - offsets[:-1] > max_gap]
+            np.add.at(count, start + onsets[keep] // n_samples, 1)
+
+        fraction[start:end] = above.reshape(-1, n_samples).mean(axis=1)
+
+    return count, fraction
+
+
+def compute_eog_eeg_correlation(
+    eog_uv: np.ndarray,
+    eeg_uv: np.ndarray,
+    fs: float,
+) -> np.ndarray:
+    """Epoch-wise Pearson correlation, with EOG band-matched to P1 EEG."""
+
+    sos = butter(
+        4,
+        (0.5, 40.0),
+        btype="bandpass",
+        fs=fs,
+        output="sos",
+    )
+    eog = sosfiltfilt(sos, eog_uv, axis=-1)
+    eog = eog - eog.mean(axis=1, keepdims=True)
+    eeg = eeg_uv - eeg_uv.mean(axis=1, keepdims=True)
+
+    std_eog, std_eeg = eog.std(axis=1), eeg.std(axis=1)
+
+    return np.divide(
+        (eog * eeg).mean(axis=1),
+        std_eog * std_eeg,
+        out=np.zeros(len(eog)),
+        where=(std_eog >= MIN_SHAPE_STD_UV) & (std_eeg >= MIN_SHAPE_STD_UV),
+    )
+
+
+def compute_emg_envelope_features(
+    envelope_uv: np.ndarray,
+) -> Dict[str, np.ndarray]:
+    """Log statistics of the native-rate EMG envelope, in µV."""
+
+    stats = {
+        "mean": envelope_uv.mean(axis=1),
+        "sd": envelope_uv.std(axis=1),
+        "min": envelope_uv.min(axis=1),
+        "max": envelope_uv.max(axis=1),
+    }
+
+    return {
+        f"emg_log_{name}": np.log(np.maximum(values, AMPLITUDE_FLOOR_UV))
+        for name, values in stats.items()
+    }
+
+
+def test_extended_spectral_features():
+    """A sine must put its power in its own band."""
+
+    fs = 100.0
+    t = np.arange(3000) / fs
+
+    for band, freq in {
+        "sdelta": 1.0, "fdelta": 3.0, "theta": 6.0,
+        "alpha": 9.5, "sigma": 13.0, "beta": 22.0,
+    }.items():
+        x = 10.0 * np.sin(2 * np.pi * freq * t)[None]
+        feats = compute_extended_spectral_features(x, fs, "x")
+
+        assert feats[f"x_rel_{band}"][0] > 0.9
+        # A 10 µV sine has a power of 50 µV².
+        assert np.isclose(np.exp(feats[f"x_log_{band}"][0]), 50.0, atol=3.0)
+        assert abs(feats["x_peak_freq"][0] - freq) <= 0.5
+        assert abs(feats["x_sef50"][0] - freq) <= 0.5
+
+    rng = np.random.default_rng(0)
+    white = compute_extended_spectral_features(
+        rng.normal(0, 10, (50, 3000)), fs, "x"
+    )
+    brown = compute_extended_spectral_features(
+        np.cumsum(rng.normal(size=(50, 3000)), axis=1), fs, "x"
+    )
+
+    assert np.allclose(
+        sum(white[f"x_rel_{band}"] for band in EXTENDED_BANDS), 1.0
+    )
+    assert abs(white["x_slope"].mean()) < 0.1
+    assert abs(brown["x_slope"].mean() + 2.0) < 0.3
+    assert white["x_spec_entropy"].mean() > 0.95
+
+    print("test_extended_spectral_features passed.")
+
+
+def test_extended_time_features():
+    t = np.arange(3000) / 100.0
+    feats = compute_extended_time_features(
+        20.0 * np.sin(2 * np.pi * 5 * t)[None], "x"
+    )
+    assert np.isclose(feats["x_zcr"][0], 0.1, atol=0.005)
+
+    # Flat signals must stay finite.
+    flat = np.zeros((2, 3000))
+    feats = {
+        **compute_extended_spectral_features(flat, 100.0, "x"),
+        **compute_extended_time_features(flat, "x"),
+        **compute_emg_envelope_features(flat[:, :30]),
+    }
+    assert all(np.isfinite(v).all() for v in feats.values())
+
+    print("test_extended_time_features passed.")
+
+
+def test_eye_movement_features():
+    """Saccade-like steps in one quiet epoch must be detected there."""
+
+    fs = 100.0
+    x = np.random.default_rng(0).normal(0, 0.3, (6, 3000))
+
+    for s in (500, 1500, 2500):
+        x[2, s:] += 60 * (1 - np.exp(-np.arange(3000 - s) / 5))
+
+    x[3:] += 180
+    count, fraction = compute_eye_movement_features(
+        x, fs, np.arange(6) * 3000
+    )
+    others = [0, 1, 4, 5]
+
+    assert count[2] >= 3
+    assert fraction[2] > 3 * fraction[others].mean()
+
+    print("test_eye_movement_features passed.")
+
+
+def test_eog_eeg_correlation():
+    rng = np.random.default_rng(0)
+    t = np.arange(3000) / 100.0
+    x = 20 * np.sin(2 * np.pi * 5 * t)[None] + rng.normal(0, 0.01, (3, 3000))
+
+    assert np.allclose(compute_eog_eeg_correlation(x, x, 100.0), 1, atol=0.01)
+    assert np.allclose(compute_eog_eeg_correlation(x, -x, 100.0), -1, atol=0.01)
+
+    print("test_eog_eeg_correlation passed.")
+
+
+# ---------------------------------------------------------
 # Feature extractor
 # ---------------------------------------------------------
 @dataclass
@@ -2521,6 +2953,13 @@ class AdvancedSleepFeatures:
     emg_wl             waveform length (sum of absolute sample-to-sample changes)
     emg_median_freq    median frequency of the EMG spectrum (10-45 Hz)
                        -> skipped automatically if the EMG is a low-rate envelope
+
+    Extended features (see compute_extended_* functions)
+    ----------------------------------------------------
+    fpz_ / pz_ / eog_  log and relative band powers, band ratios, spectral shape,
+                       log SD, and (pz, eog) Hjorth mobility/complexity and ZCR
+    eog_rem_count, eog_fast_frac, eog_fpz_corr
+    emg_log_mean / sd / min / max of the native-rate EMG envelope
     """
 
     epoch_sec: float = 30.0
@@ -2799,6 +3238,43 @@ class AdvancedSleepFeatures:
         )
 
         feats.update(slow_wave_features)
+
+        # ---- 11. Extended spectral, EOG and EMG features ----
+        # EEG: preprocessed (P1). EOG and EMG: raw, in µV.
+        eeg_uv = eeg * 1e6
+        eog_uv = raw_eog * 1e6
+
+        for prefix, signal_uv in {
+            "fpz": eeg_uv,
+            "pz": eeg_pz * 1e6,
+            "eog": eog_uv,
+        }.items():
+            extended = {
+                **compute_extended_spectral_features(
+                    signal_uv, eeg_fs, prefix
+                ),
+                **compute_extended_time_features(signal_uv, prefix),
+            }
+
+            # Fpz relative sigma, SEF95, entropy, Hjorth and ZCR already
+            # exist in other columns, so only listed names are kept.
+            feats.update({
+                name: values for name, values in extended.items()
+                if name in FEATURE_NAMES
+            })
+
+        feats["eog_rem_count"], feats["eog_fast_frac"] = (
+            compute_eye_movement_features(eog_uv, eeg_fs, epoch_onsets)
+        )
+        feats["eog_fpz_corr"] = compute_eog_eeg_correlation(
+            eog_uv, eeg_uv, eeg_fs
+        )
+
+        # Undo the upsampling: every step-th sample is a native EMG sample.
+        emg_step = max(1, int(round(emg_fs / native_emg_fs)))
+        feats.update(
+            compute_emg_envelope_features(emg[:, ::emg_step] * 1e6)
+        )
 
         expected = set(FEATURE_NAMES)
 
