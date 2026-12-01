@@ -66,17 +66,17 @@ spread is half a result.
 | 2o (P1b, cutoff sensitivity) | 2026-11-02 | Reduced the EEG Butterworth upper cutoff from 40 to 35 Hz while keeping order 4 and zero-phase epoch-wise filtering; evaluated on the same 68 development subjects and five GroupKFold splits | mean subject κ 0.727 (SD 0.121 across 68 subjects); pooled κ 0.730; macro-F1 0.654 | No — mean subject κ 0.728→0.727 and pooled κ 0.731→0.730 vs the current best P1 (2j) | not kept: no improvement, within the spread, reverted to P1 (0.5–40 Hz) | `bca3a38` |
 | 2p (P1c, filter-order sensitivity) | 2026-11-02 | Increased the EEG Butterworth order from 4 to 5 at 0.5–35 Hz, keeping all other pipeline settings unchanged | mean subject κ 0.727 (SD 0.121, range 0.223–0.911 across 68 subjects); pooled κ 0.730; macro-F1 0.654 | No — mean subject κ 0.728→0.727 vs the current best P1 (2j); no measurable change vs P1b (2o), the one-change comparison | not kept: no improvement, within the spread, reverted to P1 (order 4) | `bca3a38` |
 
-| 2q (P1d, continuous EEG filtering) | 2026-11-02 | Applied the P1 Butterworth 0.5–40 Hz order-4 filter to continuous EEG before epoch segmentation, rather than filtering each 30-second epoch independently; evaluated on the same 68 development subjects and five subject-wise folds | mean subject κ 0.728 (SD 0.121, range 0.223–0.909 across 68 subjects); pooled κ 0.731; macro-F1 0.655 | No — mean subject κ 0.728→0.728 and pooled κ 0.731→0.731 vs the current best P1 (2j) | not kept: no improvement, within the spread, reverted to epoch-wise P1 filtering | pending |
-| 2r (EEG clipping and EDF limits) | 2026-11-06 | Investigated repeated EEG extrema, validated clipping candidates against EDF physical limits, and quantified sustained boundary plateaus across 133 recordings | N/A — diagnostic QC; 1,227/360,621 epochs flagged (0.340%) using plateaus of at least 10 samples at recording extrema | No new classification evaluation | Retained as objective signal-quality documentation without signal reconstruction or epoch exclusion | pending |
-| 2s (EOG/EMG quality audit) | 2026-11-06 | Audited original EOG and EMG channels for EDF-boundary samples, examined sampling rates and inspected epochs with extreme signal variability | N/A — diagnostic QC; EOG: 1 EDF-boundary sample across 133 recordings; EMG: 0 | No new classification evaluation | No additional automatic correction justified; original EOG/EMG preserved | pending |
-| 2t (multichannel inspection) | 2026-11-06 | Visually compared aligned EEG, EOG and EMG signals in suspicious epochs from SC4372F0 to investigate possible shared disturbances | N/A — visual diagnostic only; no classifier evaluation | No new classification evaluation | Large-amplitude fluctuations were not sufficient to confirm acquisition artifacts; retain flag-only QC | pending |
+| 2q (P1d, continuous EEG filtering) | 2026-11-02 | Applied the P1 Butterworth 0.5–40 Hz order-4 filter to continuous EEG before epoch segmentation, rather than filtering each 30-second epoch independently; evaluated on the same 68 development subjects and five subject-wise folds | mean subject κ 0.728 (SD 0.121, range 0.223–0.909 across 68 subjects); pooled κ 0.731; macro-F1 0.655 | No — mean subject κ 0.728→0.728 and pooled κ 0.731→0.731 vs the current best P1 (2j) | not kept: no improvement, within the spread, reverted to epoch-wise P1 filtering | `90c7539` (`run_baseline_large.py --preprocess p1d`) |
+| 2r (EEG clipping and EDF limits) | 2026-11-06 | Investigated repeated EEG extrema, validated clipping candidates against EDF physical limits, and quantified sustained boundary plateaus across 133 recordings | N/A — diagnostic QC; 1,227/360,621 epochs flagged (0.340%) using plateaus of at least 10 samples at recording extrema | No new classification evaluation | Retained as objective signal-quality documentation without signal reconstruction or epoch exclusion | `90c7539` (`quantify_eeg_clipping.py`, `check_edf_limits.py`, `build_eeg_quality_flags.py`) |
+| 2s (EOG/EMG quality audit) | 2026-11-06 | Audited original EOG and EMG channels for EDF-boundary samples, examined sampling rates and inspected epochs with extreme signal variability | N/A — diagnostic QC; EOG: 1 EDF-boundary sample across 133 recordings; EMG: 0 | No new classification evaluation | No additional automatic correction justified; original EOG/EMG preserved | `90c7539` (`audit_eog_emg_limits.py`, `inspect_eog_emg_extremes.py`) |
+| 2t (multichannel inspection) | 2026-11-06 | Visually compared aligned EEG, EOG and EMG signals in suspicious epochs from SC4372F0 to investigate possible shared disturbances | N/A — visual diagnostic only; no classifier evaluation | No new classification evaluation | Large-amplitude fluctuations were not sufficient to confirm acquisition artifacts; retain flag-only QC | `90c7539` (`inspect_final_multichannel.py`) |
 
-| 3a (statistical and sigma-envelope features) | 2026-11-20 | Extended the feature extraction pipeline with channel-specific skewness, kurtosis and Hilbert sigma-envelope statistics | N/A — feature extraction and descriptive validation only | Not evaluated on its own; tested jointly with the other 3a–3f features in 4b | Retained as complementary statistical and spectral representations | To be completed |
-| 3b (sleep spindle features) | 2026-11-20 | Implemented continuous-segment spindle detection using the 11–16 Hz Hilbert envelope, with epoch-level event counts and temporal coverage for both EEG channels | N/A — synthetic and real-signal validation | Not evaluated on its own; tested jointly with the other 3a–3f features in 4b | Retained to represent transient sigma activity beyond conventional spectral power | To be completed |
+| 3a (statistical and sigma-envelope features) | 2026-11-20 | Extended the feature extraction pipeline with channel-specific skewness, kurtosis and Hilbert sigma-envelope statistics | N/A — feature extraction and descriptive validation only | Not evaluated on its own; tested jointly with the other 3a–3f features in 4b | Retained as complementary statistical and spectral representations | `5d33329` (skewness, kurtosis); `ec8d990` (sigma envelope); `tests/test_features_all2.py` |
+| 3b (sleep spindle features) | 2026-11-20 | Implemented continuous-segment spindle detection using the 11–16 Hz Hilbert envelope, with epoch-level event counts and temporal coverage for both EEG channels | N/A — synthetic and real-signal validation | Not evaluated on its own; tested jointly with the other 3a–3f features in 4b | Retained to represent transient sigma activity beyond conventional spectral power | `ec8d990` (`tests/test_features_all2.py`, `tests/validate_spindles.py`) |
 | 3c (slow-wave features) | 2026-11-20 | Implemented slow-wave detection and six features describing absolute-threshold coverage, relative-threshold coverage and logarithmic peak-to-peak amplitude | N/A — 26 features successfully extracted from 13,645 epochs across five development recordings | Not evaluated on its own; tested jointly with the other 3a–3f features in 4b | Retained because the features showed physiologically plausible stage-dependent distributions, particularly in N3 | `dcfd305` |
-| 3d (K-complex candidate investigation) | 2026-11-28 | Investigated morphological K-complex candidates, local background contrast and potential ocular contamination on five development recordings | N/A — 42,785 initial candidates; substantial overlap with Wake activity and repetitive slow waves | Initial detector insufficiently selective | Revised the detector using contextual and EOG-based candidate selection | To be completed |
+| 3d (K-complex candidate investigation) | 2026-11-28 | Investigated morphological K-complex candidates, local background contrast and potential ocular contamination on five development recordings | N/A — 42,785 initial candidates; substantial overlap with Wake activity and repetitive slow waves | Initial detector insufficiently selective | Revised the detector using contextual and EOG-based candidate selection | `6a838db` (`tests/test_features_all2.py`, final detector; the initial detector has no commit of its own) |
 | 3e (EOG correction and K-complex refinement) | 2026-11-28 | Tested recording-level EOG regression, rejected global correction, and introduced contextual and EOG-based candidate selection | N/A — 4,961 retained candidates versus 42,785 initial candidates (88.4% reduction) | Improved candidate selectivity; clinical detection accuracy not established | Retained uncorrected EEG and empirical candidate selection to avoid unjustified signal modification | `6a838db` |
-| 3f (full-cohort feature extraction) | 2026-11-30 | Integrated all 32 eligible features and applied the extended extraction pipeline to the full development cohort | N/A — 360,621 epochs, 133 recordings, 68 development subjects and 32 features | Not evaluated on its own; tested jointly with the other 3a–3f features in 4b | Retained for complementary descriptive analysis and controlled feature-family ablation studies | To be completed |
+| 3f (full-cohort feature extraction) | 2026-11-30 | Integrated all 32 eligible features and applied the extended extraction pipeline to the full development cohort | N/A — 360,621 epochs, 133 recordings, 68 development subjects and 32 features | Not evaluated on its own; tested jointly with the other 3a–3f features in 4b | Retained for complementary descriptive analysis and controlled feature-family ablation studies | `6a838db` (`tests/test_features_all2.py`); documented in `b985aa5` |
 
 | 4a (RF, 11 features) | 2026-12-01 | Repeat of row 2j on the Mac: Random Forest, 11 features (68 subjects, P1, seed 0, fold plan of 2j) | mean κ 0.728 (sd 0.121, range 0.219–0.909 across 68 subjects); pooled κ 0.731; macro-F1 0.655 | Same as the current best 2j (0.728): reproduction check, not a new configuration | Reference for 4b–4h | `0775717` (`rf_11`; runner script not committed yet) |
 | 4b (RF, 43 features) | 2026-12-01 | One change vs 4a: 11 baseline + 32 additional features (68 subjects, P1, seed 0, fold plan of 2j) | mean κ 0.791 (sd 0.076, range 0.599–0.925 across 68 subjects); pooled κ 0.792; macro-F1 0.714; balanced accuracy 0.691 | Yes vs 4a/2j: mean paired Δκ +0.063 (SD 0.071), 66/68 subjects better; the gain is smaller than the between-subject SD (0.121) but consistent across subjects | kept: new current best. κ is above the human ceiling (about 0.76), so it is a warning sign: leakage check found none. On the sleep period ± 30 min (same predictions) κ is 0.689 (SD 0.091) vs 0.618 (SD 0.128) for 4a | `97dfba3` (`rf_43`; runner script not committed yet) |
@@ -931,7 +931,7 @@ Outputs:
 - `results/eeg_clipping_68/eeg_quality_flags.csv`
 - `results/multichannel_audit_68/signal_inspection/`
 
-Commit: pending.
+Commit: `90c7539`.
 
 
 ### EOG and EMG quality assessment — Lili, 2026-11-06
@@ -985,7 +985,7 @@ Outputs:
 - `results/eeg_clipping_68/eog_emg_recording_audit.csv`
 - `results/multichannel_audit_68/eog_emg_inspection/`
 
-Commit: pending.
+Commit: `90c7539`.
 
 
 ### Final multichannel inspection and preprocessing decision, Lili, 2026-11-06
@@ -1024,7 +1024,7 @@ Outputs:
 - `results/multichannel_audit_68/final_inspection/SC4372F0_epoch_35.png`
 - `results/multichannel_audit_68/final_inspection/SC4372F0_epoch_2599.png`
 
-Commit: pending.
+Commit: `90c7539`.
 
 
 ### P1d, Continuous EEG filtering before epoch segmentation
@@ -1061,7 +1061,7 @@ uv run --locked python -B scripts/internal/run_baseline_large.py --preprocess p1
 Saved results:
 - `results/real__P1d_20261102T163844876492Z/`
 
-Commit: pending.
+Commit: `90c7539`.
 
 
 ### EEG Butterworth cutoff and filter-order sensitivity: P1b and P1c, Lili, 2026-11-02
@@ -1137,7 +1137,7 @@ Runner: `scripts/internal/run_baseline_large.py`
 
 - P0: `results/real__P0_20261029T140444314080Z/`
 - P1: `results/real__P1_20261029T161038916244Z/`
-- P1b: insert exact saved results directory.
+- P1b: `results/real__P1b_20261102T120640225723Z/`
 - P1c: `results/real__P1c_20261102T124921338377Z/`
 
 Commit: `bca3a38`.
