@@ -2394,6 +2394,13 @@ see what a filter was learned from. A learned stage must be fitted **inside** th
 in the classifier pipeline (cloned and refit per fold) or via `select_features()`. If you added
 one, record here which of the two you used.
 
+**Configurations compared (counted 2026-12-01 from the saved results):** 36 distinct configurations, 18 of them on the 68-subject development cohort with the same five folds.
+
+- **68 subjects (18):** 7 preprocessing variants with 11 features and Random Forest (P0, P1, P2, P1+P2, P1b, P1c, P1d; rows 2i–2q), and 11 further model × feature combinations on P1 (rows 4b–4l). Row 4a repeats 2j and is not counted again.
+- **3 subjects (22, 4 of them repeated on 68 subjects):** Random Forest with P0, P1, P2, P3, P5, P2 with sym4/coif1/coif3, and P6 cropping (9); logistic regression and RBF-SVM on P0, and XGBoost on P0, P1 and P2 (5); the 2026-11-10 feature pilot on P1 (8 feature sets).
+- Row 4b was chosen on the same five folds as the other configurations, so its κ is optimistically biased (selection effect). No comparison budget fixed in advance is recorded in this log.
+- A further run, the P0 baseline on subjects 0–19 (2026-10-08, κ 0.796, `results/real__P0_20261008T082735842383Z`), included the hold-out subjects SC408 and SC416. It is not cited elsewhere in this log.
+
 
 
 ## Decision log — the choices behind the numbers
