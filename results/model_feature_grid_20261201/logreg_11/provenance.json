@@ -1,0 +1,85 @@
+{
+  "started_utc": "2026-12-01T10:04:44.135585+00:00",
+  "finished_utc": "2026-12-01T10:05:00.899366+00:00",
+  "model": "logreg",
+  "n_features": 11,
+  "features": [
+    "eeg_delta",
+    "eeg_theta",
+    "eeg_alpha",
+    "eeg_sigma",
+    "eeg_beta",
+    "eeg_hjorth_activity",
+    "eeg_hjorth_mobility",
+    "eeg_hjorth_complexity",
+    "eeg_spec_entropy",
+    "eog_movement",
+    "emg_rms"
+  ],
+  "nan_cells": {},
+  "folds": [
+    {
+      "fold": 0,
+      "seconds": 2.961162250023335,
+      "train_rows": 290405,
+      "warnings": [
+        "divide by zero encountered in matmul",
+        "invalid value encountered in matmul",
+        "overflow encountered in matmul"
+      ]
+    },
+    {
+      "fold": 1,
+      "seconds": 3.1863681249669753,
+      "train_rows": 285309,
+      "warnings": [
+        "divide by zero encountered in matmul",
+        "invalid value encountered in matmul",
+        "overflow encountered in matmul"
+      ]
+    },
+    {
+      "fold": 2,
+      "seconds": 2.7102592089795507,
+      "train_rows": 286790,
+      "warnings": [
+        "divide by zero encountered in matmul",
+        "invalid value encountered in matmul",
+        "overflow encountered in matmul"
+      ]
+    },
+    {
+      "fold": 3,
+      "seconds": 3.1023532079998404,
+      "train_rows": 289643,
+      "warnings": [
+        "divide by zero encountered in matmul",
+        "invalid value encountered in matmul",
+        "overflow encountered in matmul"
+      ]
+    },
+    {
+      "fold": 4,
+      "seconds": 3.0191546250134706,
+      "train_rows": 290337,
+      "warnings": [
+        "divide by zero encountered in matmul",
+        "invalid value encountered in matmul",
+        "overflow encountered in matmul"
+      ]
+    }
+  ],
+  "seed": 0,
+  "preprocess": "P1",
+  "fold_plan_from": "real__P1_20261029T161038916244Z",
+  "extended_features_sha256": "33956407e9e37376b193891c16e1ad0a3396f8d6ad82d3687e7974828db19852",
+  "script_sha256": "43ae13ebe84f9f2ce18ddc1d1c26b436fb2e67da8e17e63c9dd97af96f98fcf0",
+  "python": "3.11.14",
+  "packages": {
+    "numpy": "2.2.6",
+    "scipy": "1.15.3",
+    "scikit-learn": "1.7.2",
+    "mne": "1.10.1",
+    "xgboost": "3.2.0"
+  }
+}
