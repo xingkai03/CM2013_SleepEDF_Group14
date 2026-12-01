@@ -1,0 +1,65 @@
+{
+  "started_utc": "2026-12-01T09:58:54.357960+00:00",
+  "finished_utc": "2026-12-01T10:02:25.428870+00:00",
+  "model": "rf",
+  "n_features": 11,
+  "features": [
+    "eeg_delta",
+    "eeg_theta",
+    "eeg_alpha",
+    "eeg_sigma",
+    "eeg_beta",
+    "eeg_hjorth_activity",
+    "eeg_hjorth_mobility",
+    "eeg_hjorth_complexity",
+    "eeg_spec_entropy",
+    "eog_movement",
+    "emg_rms"
+  ],
+  "nan_cells": {},
+  "folds": [
+    {
+      "fold": 0,
+      "seconds": 44.07933008298278,
+      "train_rows": 290405,
+      "warnings": []
+    },
+    {
+      "fold": 1,
+      "seconds": 40.13299283297965,
+      "train_rows": 285309,
+      "warnings": []
+    },
+    {
+      "fold": 2,
+      "seconds": 39.92770995799219,
+      "train_rows": 286790,
+      "warnings": []
+    },
+    {
+      "fold": 3,
+      "seconds": 42.48596583399922,
+      "train_rows": 289643,
+      "warnings": []
+    },
+    {
+      "fold": 4,
+      "seconds": 42.71187229198404,
+      "train_rows": 290337,
+      "warnings": []
+    }
+  ],
+  "seed": 0,
+  "preprocess": "P1",
+  "fold_plan_from": "real__P1_20261029T161038916244Z",
+  "extended_features_sha256": "33956407e9e37376b193891c16e1ad0a3396f8d6ad82d3687e7974828db19852",
+  "script_sha256": "43ae13ebe84f9f2ce18ddc1d1c26b436fb2e67da8e17e63c9dd97af96f98fcf0",
+  "python": "3.11.14",
+  "packages": {
+    "numpy": "2.2.6",
+    "scipy": "1.15.3",
+    "scikit-learn": "1.7.2",
+    "mne": "1.10.1",
+    "xgboost": "3.2.0"
+  }
+}
