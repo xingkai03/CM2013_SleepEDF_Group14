@@ -1,0 +1,120 @@
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: divide by zero encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: overflow encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: invalid value encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+12:38:10 dedup0 7 s
+12:38:31 in0_full 21 s
+12:38:50 in0_no_baseline 19 s
+12:39:10 in0_no_k_complex 20 s
+12:39:29 in0_no_lucas 19 s
+12:39:49 in0_no_moments 20 s
+12:40:09 in0_no_new_emg 20 s
+12:40:26 in0_no_new_eog 17 s
+12:40:46 in0_no_new_fpz 20 s
+12:41:04 in0_no_new_pz 18 s
+12:41:23 in0_no_sigma_env 19 s
+12:41:43 in0_no_slow_waves 20 s
+12:42:03 in0_no_spindles 20 s
+12:42:22 in0_drop_new_emg 19 s
+12:42:43 in0_drop_new_emg_spindles 20 s
+12:43:04 in0_drop_k_complex_new_emg_spindles 21 s
+12:43:27 in0_drop_k_complex_new_emg_slow_waves_spindles 23 s
+FOLD 0 96 -> 87 dropped ['new_emg', 'spindles', 'k_complex']
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: divide by zero encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: overflow encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: invalid value encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+12:43:34 dedup1 7 s
+12:43:52 in1_full 19 s
+12:44:11 in1_no_baseline 18 s
+12:44:31 in1_no_k_complex 20 s
+12:44:50 in1_no_lucas 19 s
+12:45:08 in1_no_moments 19 s
+12:45:28 in1_no_new_emg 19 s
+12:45:44 in1_no_new_eog 16 s
+12:46:02 in1_no_new_fpz 18 s
+12:46:20 in1_no_new_pz 18 s
+12:46:39 in1_no_sigma_env 19 s
+12:46:59 in1_no_slow_waves 20 s
+12:47:18 in1_no_spindles 19 s
+12:47:37 in1_drop_new_emg 19 s
+12:47:58 in1_drop_k_complex_new_emg 21 s
+FOLD 1 96 -> 93 dropped ['new_emg']
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: divide by zero encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: overflow encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: invalid value encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+12:48:05 dedup2 7 s
+12:48:25 in2_full 20 s
+12:48:44 in2_no_baseline 20 s
+12:49:07 in2_no_k_complex 23 s
+12:49:28 in2_no_lucas 20 s
+12:49:47 in2_no_moments 19 s
+12:50:06 in2_no_new_emg 19 s
+12:50:22 in2_no_new_eog 16 s
+12:50:40 in2_no_new_fpz 18 s
+12:50:56 in2_no_new_pz 17 s
+12:51:14 in2_no_sigma_env 18 s
+12:51:33 in2_no_slow_waves 19 s
+12:51:52 in2_no_spindles 18 s
+12:52:10 in2_drop_spindles 19 s
+12:52:30 in2_drop_new_emg_spindles 19 s
+12:52:49 in2_drop_new_emg_sigma_env_spindles 19 s
+12:53:05 in2_drop_baseline_new_emg_sigma_env_spindles 17 s
+FOLD 2 95 -> 88 dropped ['spindles', 'new_emg', 'sigma_env']
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: divide by zero encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: overflow encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: invalid value encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+12:53:12 dedup3 7 s
+12:53:29 in3_full 18 s
+12:53:47 in3_no_baseline 18 s
+12:54:07 in3_no_k_complex 20 s
+12:54:26 in3_no_lucas 19 s
+12:54:45 in3_no_moments 19 s
+12:55:04 in3_no_new_emg 19 s
+12:55:21 in3_no_new_eog 17 s
+12:55:40 in3_no_new_fpz 19 s
+12:55:59 in3_no_new_pz 19 s
+12:56:19 in3_no_sigma_env 20 s
+12:56:43 in3_no_slow_waves 24 s
+12:57:05 in3_no_spindles 22 s
+12:57:27 in3_drop_k_complex 22 s
+12:57:50 in3_drop_k_complex_spindles 23 s
+12:58:12 in3_drop_k_complex_new_emg_spindles 23 s
+12:58:36 in3_drop_k_complex_lucas_new_emg_spindles 23 s
+12:58:58 in3_drop_k_complex_lucas_new_emg_sigma_env_spindles 22 s
+FOLD 3 97 -> 83 dropped ['k_complex', 'spindles', 'new_emg', 'lucas']
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: divide by zero encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: overflow encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/run.py:30: RuntimeWarning: invalid value encountered in matmul
+  r=pd.DataFrame(M).rank().to_numpy(copy=True); r-=r.mean(0); s=np.sqrt((r*r).sum(0)); return (r.T@r)/np.outer(s,s)
+12:59:05 dedup4 7 s
+12:59:26 in4_full 21 s
+13:05:11 in4_no_baseline 344 s
+13:05:51 in4_no_k_complex 40 s
+13:06:25 in4_no_lucas 35 s
+13:07:07 in4_no_moments 41 s
+13:07:55 in4_no_new_emg 49 s
+13:08:42 in4_no_new_eog 47 s
+13:10:44 in4_no_new_fpz 122 s
+13:12:32 in4_no_new_pz 108 s
+13:15:42 in4_no_sigma_env 190 s
+13:19:45 in4_no_slow_waves 242 s
+13:23:08 in4_no_spindles 203 s
+13:23:49 in4_drop_baseline 42 s
+13:25:42 in4_drop_baseline_spindles 113 s
+FOLD 4 93 -> 83 dropped ['baseline']
+13:33:39 out0_dedup 476 s
+/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/resource_tracker.py:254: UserWarning: resource_tracker: There appear to be 2 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

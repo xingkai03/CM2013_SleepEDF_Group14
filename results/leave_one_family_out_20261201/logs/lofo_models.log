@@ -1,0 +1,186 @@
+19:11:06 xgb_out0_dedup 8
+19:11:13 xgb_out0_no_baseline 7
+19:11:21 xgb_out0_no_k_complex 8
+19:11:29 xgb_out0_no_lucas 8
+19:11:37 xgb_out0_no_moments 8
+19:11:47 xgb_out0_no_new_emg 10
+19:11:54 xgb_out0_no_new_eog 7
+19:12:03 xgb_out0_no_new_fpz 9
+19:12:10 xgb_out0_no_new_pz 7
+19:12:19 xgb_out0_no_sigma_env 9
+19:12:28 xgb_out0_no_slow_waves 9
+19:12:45 xgb_out0_no_spindles 17
+19:13:08 xgb_out1_all119 24
+19:13:26 xgb_out1_dedup 18
+19:13:43 xgb_out1_no_baseline 17
+19:14:02 xgb_out1_no_k_complex 19
+19:14:21 xgb_out1_no_lucas 19
+19:14:38 xgb_out1_no_moments 18
+19:14:58 xgb_out1_no_new_emg 19
+19:15:13 xgb_out1_no_new_eog 15
+19:15:27 xgb_out1_no_new_fpz 14
+19:15:35 xgb_out1_no_new_pz 7
+19:15:44 xgb_out1_no_sigma_env 10
+19:15:54 xgb_out1_no_slow_waves 9
+19:16:14 xgb_out1_no_spindles 20
+19:16:39 xgb_out2_all119 25
+19:17:00 xgb_out2_dedup 21
+19:17:19 xgb_out2_no_baseline 19
+19:17:40 xgb_out2_no_k_complex 21
+19:18:00 xgb_out2_no_lucas 21
+19:18:19 xgb_out2_no_moments 19
+19:18:40 xgb_out2_no_new_emg 20
+19:18:57 xgb_out2_no_new_eog 17
+19:19:14 xgb_out2_no_new_fpz 17
+19:19:30 xgb_out2_no_new_pz 16
+19:19:49 xgb_out2_no_sigma_env 19
+19:20:09 xgb_out2_no_slow_waves 20
+19:20:30 xgb_out2_no_spindles 21
+19:20:57 xgb_out3_all119 27
+19:21:18 xgb_out3_dedup 21
+19:21:38 xgb_out3_no_baseline 20
+19:22:01 xgb_out3_no_k_complex 23
+19:22:23 xgb_out3_no_lucas 22
+19:22:44 xgb_out3_no_moments 20
+19:23:06 xgb_out3_no_new_emg 22
+19:23:24 xgb_out3_no_new_eog 18
+19:23:43 xgb_out3_no_new_fpz 19
+19:24:01 xgb_out3_no_new_pz 17
+19:24:24 xgb_out3_no_sigma_env 23
+19:24:46 xgb_out3_no_slow_waves 22
+19:25:07 xgb_out3_no_spindles 21
+19:25:36 xgb_out4_all119 29
+19:25:56 xgb_out4_dedup 20
+19:26:16 xgb_out4_no_baseline 21
+19:26:39 xgb_out4_no_k_complex 22
+19:27:01 xgb_out4_no_lucas 22
+19:27:21 xgb_out4_no_moments 21
+19:27:41 xgb_out4_no_new_emg 20
+19:27:59 xgb_out4_no_new_eog 17
+19:28:18 xgb_out4_no_new_fpz 20
+19:28:35 xgb_out4_no_new_pz 17
+19:28:56 xgb_out4_no_sigma_env 21
+19:29:14 xgb_out4_no_slow_waves 18
+19:29:35 xgb_out4_no_spindles 21
+xgb DONE
+19:29:54 logreg_out0_dedup 20
+19:30:13 logreg_out0_no_baseline 18
+19:30:33 logreg_out0_no_k_complex 20
+19:30:54 logreg_out0_no_lucas 21
+19:31:14 logreg_out0_no_moments 20
+19:31:36 logreg_out0_no_new_emg 22
+19:31:52 logreg_out0_no_new_eog 16
+19:32:11 logreg_out0_no_new_fpz 19
+19:32:23 logreg_out0_no_new_pz 12
+19:32:36 logreg_out0_no_sigma_env 13
+19:32:49 logreg_out0_no_slow_waves 13
+19:33:02 logreg_out0_no_spindles 13
+19:33:22 logreg_out1_all119 20
+19:33:35 logreg_out1_dedup 13
+19:33:46 logreg_out1_no_baseline 12
+19:33:58 logreg_out1_no_k_complex 12
+19:34:11 logreg_out1_no_lucas 13
+19:34:25 logreg_out1_no_moments 14
+19:34:37 logreg_out1_no_new_emg 13
+19:34:45 logreg_out1_no_new_eog 8
+19:34:56 logreg_out1_no_new_fpz 11
+19:35:05 logreg_out1_no_new_pz 9
+19:35:17 logreg_out1_no_sigma_env 12
+19:35:29 logreg_out1_no_slow_waves 12
+19:35:41 logreg_out1_no_spindles 12
+19:36:00 logreg_out2_all119 19
+19:36:12 logreg_out2_dedup 12
+19:36:23 logreg_out2_no_baseline 11
+19:36:34 logreg_out2_no_k_complex 11
+19:36:46 logreg_out2_no_lucas 12
+19:36:58 logreg_out2_no_moments 12
+19:37:11 logreg_out2_no_new_emg 12
+19:37:20 logreg_out2_no_new_eog 9
+19:37:32 logreg_out2_no_new_fpz 12
+19:37:40 logreg_out2_no_new_pz 8
+19:37:52 logreg_out2_no_sigma_env 12
+19:38:04 logreg_out2_no_slow_waves 12
+19:38:15 logreg_out2_no_spindles 12
+19:38:33 logreg_out3_all119 18
+19:38:46 logreg_out3_dedup 13
+19:38:58 logreg_out3_no_baseline 13
+19:39:12 logreg_out3_no_k_complex 13
+19:39:25 logreg_out3_no_lucas 14
+19:39:38 logreg_out3_no_moments 13
+19:39:51 logreg_out3_no_new_emg 13
+19:40:01 logreg_out3_no_new_eog 10
+19:40:13 logreg_out3_no_new_fpz 12
+19:40:21 logreg_out3_no_new_pz 8
+19:40:33 logreg_out3_no_sigma_env 12
+19:40:46 logreg_out3_no_slow_waves 13
+19:40:59 logreg_out3_no_spindles 13
+19:41:17 logreg_out4_all119 18
+19:41:28 logreg_out4_dedup 10
+19:41:39 logreg_out4_no_baseline 11
+19:41:51 logreg_out4_no_k_complex 12
+19:42:02 logreg_out4_no_lucas 11
+19:42:13 logreg_out4_no_moments 11
+19:42:25 logreg_out4_no_new_emg 12
+19:42:34 logreg_out4_no_new_eog 9
+19:42:45 logreg_out4_no_new_fpz 12
+19:42:54 logreg_out4_no_new_pz 8
+19:43:05 logreg_out4_no_sigma_env 11
+19:43:15 logreg_out4_no_slow_waves 11
+19:43:27 logreg_out4_no_spindles 11
+logreg DONE
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 131, in _main
+    prepare(preparation_data)
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 246, in prepare
+    _fixup_main_from_path(data['init_main_from_path'])
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 297, in _fixup_main_from_path
+    main_content = runpy.run_path(main_path,
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen runpy>", line 291, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/lofo_models.py", line 1, in <module>
+    import sys; MODE=sys.argv[1]; WHICH=sys.argv[2] if len(sys.argv)>2 else ''; sys.argv=['x']
+                     ~~~~~~~~^^^
+IndexError: list index out of range
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 122, in spawn_main
+    exitcode = _main(fd, parent_sentinel)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 131, in _main
+    prepare(preparation_data)
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 246, in prepare
+    _fixup_main_from_path(data['init_main_from_path'])
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/multiprocessing/spawn.py", line 297, in _fixup_main_from_path
+    main_content = runpy.run_path(main_path,
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen runpy>", line 291, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/lofo_models.py", line 1, in <module>
+    import sys; MODE=sys.argv[1]; WHICH=sys.argv[2] if len(sys.argv)>2 else ''; sys.argv=['x']
+                     ~~~~~~~~^^^
+IndexError: list index out of range
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-fangxk2003-Documents-cm2013-SleepEDF-CM2013-SleepEDF-Group14/983f3f0e-55f1-4b4c-ac63-bc27861f7028/scratchpad/sel/lofo_models.py", line 28, in <module>
+    with ProcessPoolExecutor(5) as ex: list(ex.map(task,jobs('svm'),chunksize=1))
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/concurrent/futures/process.py", line 620, in _chain_from_iterable_of_lists
+    for element in iterable:
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/concurrent/futures/_base.py", line 619, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/concurrent/futures/_base.py", line 317, in _result_or_cancel
+    return fut.result(timeout)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.11/3.11.14_1/Frameworks/Python.framework/Versions/3.11/lib/python3.11/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+concurrent.futures.process.BrokenProcessPool: A process in the process pool was terminated abruptly while the future was running or pending.
